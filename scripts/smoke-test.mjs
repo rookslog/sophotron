@@ -31,6 +31,7 @@ const EXPECTED_TOOLS = [
   'harvest_philarchive',
   'get_cache_stats',
   'search_openalex',
+  'browse_taxonomy',
 ];
 
 function firstText(result) {
@@ -82,6 +83,20 @@ async function main() {
     const sample = JSON.parse(firstText(pa)).papers[0];
     console.log(`   e.g. [${sample.id}] ${String(sample.title).slice(0, 70)}`);
   }
+
+  // browse_taxonomy — local cached PhilPapers taxonomy, deterministic
+  const tax = await client.callTool({ name: 'browse_taxonomy', arguments: {} });
+  let taxTotal = 0,
+    taxTop = 0;
+  try {
+    const o = JSON.parse(firstText(tax));
+    taxTotal = o.totalCategories ?? 0;
+    taxTop = o.topLevel?.length ?? 0;
+  } catch {}
+  note(
+    taxTotal > 0 && taxTop > 0,
+    `browse_taxonomy → ${taxTop} top-level areas of ${taxTotal} categories`,
+  );
 
   // get_cache_stats — confirms caches loaded
   const stats = await client.callTool({ name: 'get_cache_stats', arguments: {} });
@@ -138,26 +153,27 @@ async function main() {
     `get_pdf(DOI) → source=${pdfObj.source ?? '?'} agentFetchable=${pdfObj.agentFetchable} ${pdfObj.pdfUrl ? '(pdf)' : pdfObj.landingPageUrl ? '(landing)' : ''}`,
   );
 
-  // search_papers — live Semantic Scholar (rate-limit tolerant)
+  // search_papers — Semantic Scholar with automatic OpenAlex fallback on 429
   const s2 = await client.callTool({
     name: 'search_papers',
     arguments: { query: 'epistemic injustice', fields_of_study: 'Philosophy', limit: 3 },
   });
   const s2text = firstText(s2);
-  if (s2.isError || /rate limit|429/i.test(s2text)) {
-    console.log(
-      `⚠ search_papers("epistemic injustice") → live S2 rate-limited (expected without API key)`,
-    );
+  let s2obj = {};
+  try {
+    s2obj = JSON.parse(s2text);
+  } catch {}
+  if (s2.isError) {
+    console.log(`⚠ search_papers → both S2 and OpenAlex unavailable: ${s2text.slice(0, 80)}`);
   } else {
-    let s2count = 0,
-      first = null;
-    try {
-      const o = JSON.parse(s2text);
-      s2count = o.papers?.length ?? 0;
-      first = o.papers?.[0];
-    } catch {}
-    note(s2count > 0, `search_papers("epistemic injustice") → ${s2count} live S2 results`);
-    if (first) console.log(`   e.g. "${String(first.title).slice(0, 70)}" (${first.year ?? '?'})`);
+    const n = s2obj.papers?.length ?? 0;
+    const fellBack =
+      s2obj.source === 'openalex' ? ' [S2 rate-limited → fell back to OpenAlex]' : '';
+    note(
+      n > 0,
+      `search_papers("epistemic injustice") → ${n} results (source=${s2obj.source})${fellBack}`,
+    );
+    if (s2obj.papers?.[0]) console.log(`   e.g. "${String(s2obj.papers[0].title).slice(0, 70)}"`);
   }
 
   await client.close();

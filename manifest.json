@@ -33,7 +33,8 @@
     { "name": "get_pdf", "description": "Resolve an open-access PDF (S2 → Unpaywall → OpenAlex → PhilArchive)." },
     { "name": "search_philarchive", "description": "Search the local PhilArchive open-access cache." },
     { "name": "harvest_philarchive", "description": "Incrementally harvest PhilArchive/PhilPapers OAI-PMH into the local cache." },
-    { "name": "get_cache_stats", "description": "Cache and cross-reference statistics." }
+    { "name": "get_cache_stats", "description": "Cache and cross-reference statistics." },
+    { "name": "browse_taxonomy", "description": "Browse the expert-curated PhilPapers category taxonomy (6,134 categories)." }
   ],
   "user_config": {
     "semantic_scholar_api_key": {

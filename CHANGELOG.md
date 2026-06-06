@@ -11,7 +11,9 @@ All notable changes to this project are documented here. Format follows
 Revival + open-access expansion. See `DIAGNOSIS.md`, `INTENT.md`, and `DECISIONS.md`.
 
 ### Added
-- **OpenAlex** adapter and `search_openalex` tool — Cloudflare-free open-access discovery (10 tools total).
+- **OpenAlex** adapter and `search_openalex` tool — Cloudflare-free open-access discovery (11 tools total).
+- **`browse_taxonomy`** tool — restores browsing the expert-curated PhilPapers category hierarchy (6,134 categories) from the recovered `data/categories.json` snapshot; the original differentiator, served without the Cloudflare-blocked live API.
+- **`search_papers` auto-falls back to OpenAlex** when Semantic Scholar is rate-limited (keyless S2 429s even at slow pace — globally shared pool), so keyless search always returns results; responses carry a `source` field.
 - **Unpaywall** adapter — DOI → best open-access PDF location.
 - **`get_pdf` resolver chain**: Semantic Scholar → Unpaywall → OpenAlex → PhilArchive (best-effort), each result flagged `agentFetchable`.
 - Shared `utils/http.ts` with bounded retry + exponential backoff (jitter, `Retry-After`-aware, per-attempt timeout); wired into the Semantic Scholar adapter.

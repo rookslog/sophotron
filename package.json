@@ -1,13 +1,19 @@
 {
-  "name": "philpapers-mcp",
+  "name": "philosophy-papers-mcp",
   "version": "0.3.0",
-  "description": "MCP server for philosophy papers: Semantic Scholar + OpenAlex + Unpaywall + PhilArchive",
+  "description": "MCP server for philosophy papers: Semantic Scholar + OpenAlex + Unpaywall + PhilArchive, with PhilPapers taxonomy browsing",
   "type": "module",
   "main": "dist/index.js",
   "bin": {
     "philpapers-mcp": "dist/index.js"
   },
   "author": "Logan Rooks",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/loganrooks/philpapers-mcp.git"
+  },
+  "homepage": "https://github.com/loganrooks/philpapers-mcp#readme",
+  "bugs": "https://github.com/loganrooks/philpapers-mcp/issues",
   "files": [
     "dist",
     "data",

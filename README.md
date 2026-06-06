@@ -10,6 +10,7 @@ It combines four open sources, each doing what it does best:
 | **OpenAlex** | Open-access discovery — agent-fetchable PDFs, ~11.5M OA philosophy works |
 | **Unpaywall** | DOI → best open-access PDF location |
 | **PhilArchive** | Philosophy-specific open-access cache (metadata + best-effort PDF links) |
+| **PhilPapers taxonomy** | Browse 6,134 expert-curated philosophy categories (cached snapshot) |
 
 **Runs fully keyless.** An optional Semantic Scholar API key raises rate limits; optional contact emails opt into the OpenAlex/Unpaywall "polite pool." No source requires registration.
 
@@ -68,7 +69,7 @@ npx @anthropic-ai/mcpb pack
 
 | Tool | Description |
 |------|-------------|
-| `search_papers` | Search via Semantic Scholar; results enriched with PhilArchive PDF fallback |
+| `search_papers` | Search via Semantic Scholar (auto-falls back to OpenAlex when S2 is rate-limited); PhilArchive PDF enrichment |
 | `search_openalex` | Search via OpenAlex with open-access PDF discovery (`philosophy_only`, `open_access_only` filters) |
 | `get_paper` | Paper details by S2 ID, DOI, arXiv ID, or PhilArchive code |
 | `get_citations` | Papers citing a paper |
@@ -78,6 +79,7 @@ npx @anthropic-ai/mcpb pack
 | `search_philarchive` | Search the local PhilArchive open-access cache |
 | `harvest_philarchive` | Incrementally harvest the PhilPapers/PhilArchive OAI-PMH feed into the cache |
 | `get_cache_stats` | PhilArchive cache + cross-reference statistics |
+| `browse_taxonomy` | Browse the expert-curated PhilPapers category taxonomy (6,134 categories) |
 
 ### PDF resolution (`get_pdf`)
 
@@ -101,7 +103,7 @@ PhilArchive's OAI-PMH metadata omits DOIs, so papers are linked by **fuzzy title
 
 | Source | Limit | Handling |
 |--------|-------|----------|
-| Semantic Scholar | aggressive 429 without a key | bounded retry + exponential backoff (`src/utils/http.ts`); add a key for production |
+| Semantic Scholar | **429s even at slow pace** without a key — the unauthenticated pool is globally shared (empirically 7/8 requests 429'd at 5s spacing) | bounded retry/backoff (`src/utils/http.ts`) **+ automatic OpenAlex fallback** in `search_papers`; a key improves S2-native ranking/citations |
 | OpenAlex / Unpaywall | generous, no key | polite-pool email recommended |
 | PhilArchive OAI (`philpapers.org/oai.pl`) | 2 req/sec | built-in 500ms throttle |
 | `philarchive.org` (PDFs, web) | **Cloudflare 403 to agents** | PDF URLs returned as best-effort, browser-only |

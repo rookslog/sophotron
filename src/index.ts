@@ -39,6 +39,13 @@ import {
 } from './services/crossref.js';
 import { searchOpenAlex, PHILOSOPHY_CONCEPT_ID } from './adapters/openalex.js';
 import { resolvePdf } from './services/pdf-resolver.js';
+import {
+  getTopLevelCategories,
+  getChildCategories,
+  getCategoryById,
+  findCategories,
+  getTaxonomyStats,
+} from './adapters/taxonomy.js';
 
 // Initialize caches on startup
 initializeCaches();
@@ -81,11 +88,52 @@ server.registerTool(
       offset: offset ?? 0,
     });
 
+    // Semantic Scholar's keyless pool rate-limits aggressively (HTTP 429,
+    // regardless of pace). When S2 is unavailable, fall back to OpenAlex so
+    // keyless users still get results.
     if (result.error) {
-      return {
-        content: [{ type: 'text', text: `Search error: ${result.error}` }],
-        isError: true,
+      const oa = await searchOpenAlex({
+        query,
+        conceptId: fields_of_study?.toLowerCase().includes('philosophy')
+          ? PHILOSOPHY_CONCEPT_ID
+          : undefined,
+        yearFrom: year_from,
+        yearTo: year_to,
+        openAccessOnly: open_access_only,
+        limit: limit ?? 10,
+      });
+
+      if (oa.error) {
+        return {
+          content: [
+            {
+              type: 'text',
+              text: `Search error (Semantic Scholar: ${result.error}; OpenAlex fallback: ${oa.error})`,
+            },
+          ],
+          isError: true,
+        };
+      }
+
+      const output = {
+        papers: oa.works.map((w) => ({
+          id: w.id,
+          title: w.title,
+          authors: w.authors,
+          year: w.year,
+          abstract: w.abstract,
+          citationCount: w.citationCount,
+          doi: w.doi,
+          pdfUrl: w.pdfUrl ?? null,
+          pdfSource: w.pdfUrl ? 'openalex' : w.isOpenAccess ? 'openalex_landing' : 'none',
+          url: w.url,
+        })),
+        total: oa.total,
+        offset: offset ?? 0,
+        source: 'openalex',
+        note: `Semantic Scholar was unavailable (${result.error}); results from OpenAlex.`,
       };
+      return { content: [{ type: 'text', text: JSON.stringify(output, null, 2) }] };
     }
 
     // Enrich with PhilArchive data for PDF fallback
@@ -106,6 +154,7 @@ server.registerTool(
       })),
       total: result.total,
       offset: result.offset,
+      source: 'semantic_scholar',
     };
 
     return {
@@ -597,6 +646,101 @@ server.registerTool(
 
     return {
       content: [{ type: 'text', text: JSON.stringify(output, null, 2) }],
+    };
+  },
+);
+
+// =============================================================================
+// Tool 11: Browse PhilPapers Taxonomy
+// =============================================================================
+server.registerTool(
+  'browse_taxonomy',
+  {
+    title: 'Browse PhilPapers Taxonomy',
+    description:
+      'Browse the expert-curated PhilPapers category hierarchy (6,134 categories from a cached snapshot — the live PhilPapers API is Cloudflare-blocked). Omit category_id for the top-level areas; pass category_id to list its subcategories; pass query to find categories by name. To get papers in a category, take its name and call search_openalex or search_papers.',
+    inputSchema: {
+      category_id: z
+        .string()
+        .optional()
+        .describe('Category ID to list children of. Omit for top-level areas.'),
+      query: z
+        .string()
+        .optional()
+        .describe('Find categories whose name matches this text (overrides category_id).'),
+      limit: z
+        .number()
+        .min(1)
+        .max(200)
+        .optional()
+        .describe('Max categories to return (default 50)'),
+    },
+  },
+  async ({ category_id, query, limit }) => {
+    const max = limit ?? 50;
+
+    if (query) {
+      const matches = findCategories(query, max);
+      return {
+        content: [
+          {
+            type: 'text',
+            text: JSON.stringify(
+              { query, matches, count: matches.length, source: 'philpapers_taxonomy' },
+              null,
+              2,
+            ),
+          },
+        ],
+      };
+    }
+
+    if (category_id) {
+      const category = getCategoryById(category_id);
+      if (!category) {
+        return {
+          content: [{ type: 'text', text: `Category not found: ${category_id}` }],
+          isError: true,
+        };
+      }
+      const children = getChildCategories(category_id).slice(0, max);
+      return {
+        content: [
+          {
+            type: 'text',
+            text: JSON.stringify(
+              {
+                category,
+                children,
+                childCount: category.childCount,
+                source: 'philpapers_taxonomy',
+              },
+              null,
+              2,
+            ),
+          },
+        ],
+      };
+    }
+
+    const top = getTopLevelCategories().slice(0, max);
+    const stats = getTaxonomyStats();
+    return {
+      content: [
+        {
+          type: 'text',
+          text: JSON.stringify(
+            {
+              topLevel: top,
+              totalCategories: stats.totalCategories,
+              source: 'philpapers_taxonomy',
+              hint: 'Pass a category_id to drill down, or query to search categories by name.',
+            },
+            null,
+            2,
+          ),
+        },
+      ],
     };
   },
 );
