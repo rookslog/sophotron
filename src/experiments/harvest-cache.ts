@@ -52,7 +52,7 @@ async function main() {
 
     console.log(
       `Batch ${batchNum}: ${result.records.length} records, ${batchActive.length} active ` +
-        `(${((batchActive.length / result.records.length) * 100).toFixed(1)}%)`
+        `(${((batchActive.length / result.records.length) * 100).toFixed(1)}%)`,
     );
 
     resumptionToken = result.resumptionToken;
@@ -68,7 +68,9 @@ async function main() {
   const finalStats = getCacheStats(cache);
   console.log('\n=== Harvest Complete ===\n');
   console.log(`Total fetched: ${totalFetched}`);
-  console.log(`Active records: ${activeCount} (${((activeCount / totalFetched) * 100).toFixed(1)}%)`);
+  console.log(
+    `Active records: ${activeCount} (${((activeCount / totalFetched) * 100).toFixed(1)}%)`,
+  );
   console.log(`Cache size: ${finalStats.totalRecords} records`);
   console.log(`Last datestamp: ${finalStats.lastDatestamp}`);
 }

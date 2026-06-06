@@ -111,7 +111,7 @@ server.registerTool(
     return {
       content: [{ type: 'text', text: JSON.stringify(output, null, 2) }],
     };
-  }
+  },
 );
 
 // =============================================================================
@@ -126,7 +126,9 @@ server.registerTool(
     inputSchema: {
       paper_id: z
         .string()
-        .describe('Paper ID (S2 ID, DOI like "10.1234/...", arXiv ID, or PhilArchive 5-letter code)'),
+        .describe(
+          'Paper ID (S2 ID, DOI like "10.1234/...", arXiv ID, or PhilArchive 5-letter code)',
+        ),
     },
   },
   async ({ paper_id }) => {
@@ -187,7 +189,7 @@ server.registerTool(
     return {
       content: [{ type: 'text', text: JSON.stringify(output, null, 2) }],
     };
-  }
+  },
 );
 
 // =============================================================================
@@ -220,7 +222,7 @@ server.registerTool(
     return {
       content: [{ type: 'text', text: JSON.stringify(output, null, 2) }],
     };
-  }
+  },
 );
 
 // =============================================================================
@@ -253,7 +255,7 @@ server.registerTool(
     return {
       content: [{ type: 'text', text: JSON.stringify(output, null, 2) }],
     };
-  }
+  },
 );
 
 // =============================================================================
@@ -263,7 +265,8 @@ server.registerTool(
   'get_related',
   {
     title: 'Get Related Papers',
-    description: 'Get papers similar to a given paper (recommendations based on SPECTER embeddings).',
+    description:
+      'Get papers similar to a given paper (recommendations based on SPECTER embeddings).',
     inputSchema: {
       paper_id: z.string().describe('Paper ID (S2 ID or DOI)'),
       limit: z.number().min(1).max(100).optional().describe('Max results (default: 10)'),
@@ -291,7 +294,7 @@ server.registerTool(
     return {
       content: [{ type: 'text', text: JSON.stringify(output, null, 2) }],
     };
-  }
+  },
 );
 
 // =============================================================================
@@ -326,7 +329,7 @@ server.registerTool(
                   title: paRecord.title,
                 },
                 null,
-                2
+                2,
               ),
             },
           ],
@@ -345,7 +348,9 @@ server.registerTool(
         const resolution = await resolvePdf({ doi: paper_id });
         if (resolution.pdfUrl || resolution.landingPageUrl) {
           return {
-            content: [{ type: 'text', text: JSON.stringify({ ...resolution, paperId: paper_id }, null, 2) }],
+            content: [
+              { type: 'text', text: JSON.stringify({ ...resolution, paperId: paper_id }, null, 2) },
+            ],
           };
         }
       }
@@ -395,12 +400,12 @@ server.registerTool(
                 : undefined,
             },
             null,
-            2
+            2,
           ),
         },
       ],
     };
-  }
+  },
 );
 
 // =============================================================================
@@ -437,7 +442,7 @@ server.registerTool(
     return {
       content: [{ type: 'text', text: JSON.stringify(output, null, 2) }],
     };
-  }
+  },
 );
 
 // =============================================================================
@@ -510,7 +515,7 @@ server.registerTool(
     return {
       content: [{ type: 'text', text: JSON.stringify(output, null, 2) }],
     };
-  }
+  },
 );
 
 // =============================================================================
@@ -529,7 +534,7 @@ server.registerTool(
     return {
       content: [{ type: 'text', text: JSON.stringify(stats, null, 2) }],
     };
-  }
+  },
 );
 
 // =============================================================================
@@ -593,7 +598,7 @@ server.registerTool(
     return {
       content: [{ type: 'text', text: JSON.stringify(output, null, 2) }],
     };
-  }
+  },
 );
 
 // =============================================================================
@@ -603,7 +608,7 @@ async function main() {
   const transport = new StdioServerTransport();
   await server.connect(transport);
   console.error(
-    'Philosophy Papers MCP server running (Semantic Scholar + OpenAlex + Unpaywall + PhilArchive)'
+    'Philosophy Papers MCP server running (Semantic Scholar + OpenAlex + Unpaywall + PhilArchive)',
   );
 }
 

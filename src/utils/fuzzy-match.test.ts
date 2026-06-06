@@ -57,6 +57,11 @@ describe('Fuzzy Match Utility', () => {
     it('should handle empty string', () => {
       expect(normalizeTitle('')).toBe('');
     });
+
+    it('falls back for all-stopword titles instead of returning empty', () => {
+      // "Of the" would normalize to "" after stopword removal; the guard keeps it non-empty.
+      expect(normalizeTitle('Of the').length).toBeGreaterThan(0);
+    });
   });
 
   describe('normalizeAuthor', () => {
@@ -101,11 +106,15 @@ describe('Fuzzy Match Utility', () => {
 
   describe('titleSimilarity', () => {
     it('should return 1 for identical titles', () => {
-      expect(titleSimilarity('What Is It Like to Be a Bat?', 'What Is It Like to Be a Bat?')).toBe(1);
+      expect(titleSimilarity('What Is It Like to Be a Bat?', 'What Is It Like to Be a Bat?')).toBe(
+        1,
+      );
     });
 
     it('should return 1 for titles identical after normalization', () => {
-      expect(titleSimilarity('What Is It Like to Be a Bat?', 'what is it like to be a bat')).toBe(1);
+      expect(titleSimilarity('What Is It Like to Be a Bat?', 'what is it like to be a bat')).toBe(
+        1,
+      );
     });
 
     it('should return high score for substring matches', () => {
@@ -140,7 +149,10 @@ describe('Fuzzy Match Utility', () => {
     });
 
     it('should penalize when first authors differ', () => {
-      const sim = authorSimilarity(['Smith, John', 'Nagel, Thomas'], ['Thomas Nagel', 'John Smith']);
+      const sim = authorSimilarity(
+        ['Smith, John', 'Nagel, Thomas'],
+        ['Thomas Nagel', 'John Smith'],
+      );
       expect(sim).toBeLessThan(0.8);
     });
   });
@@ -189,7 +201,7 @@ describe('Fuzzy Match Utility', () => {
       // Paper with matching title only
       const result = matchScore(
         { title: 'Test', authors: ['A'], year: 2020 },
-        { title: 'Test', authors: ['B'], year: 2000 }
+        { title: 'Test', authors: ['B'], year: 2000 },
       );
 
       // Title match (1.0 * 0.5) + author mismatch (0 * 0.35) + year mismatch (0 * 0.15)
@@ -344,7 +356,7 @@ describe('Fuzzy Match Utility', () => {
   describe('confidence checks', () => {
     const highConfidence: MatchResult = {
       philarchiveId: 'TEST',
-      score: 0.90,
+      score: 0.9,
       matchMethod: 'exact_title',
       titleScore: 1,
       authorScore: 0.8,
@@ -362,7 +374,7 @@ describe('Fuzzy Match Utility', () => {
 
     const lowConfidence: MatchResult = {
       philarchiveId: 'TEST',
-      score: 0.60,
+      score: 0.6,
       matchMethod: 'fuzzy_combined',
       titleScore: 0.6,
       authorScore: 0.5,

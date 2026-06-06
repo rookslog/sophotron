@@ -23,7 +23,7 @@ export interface MatchResult {
 
 // Thresholds
 const HIGH_CONFIDENCE_THRESHOLD = 0.85;
-const MEDIUM_CONFIDENCE_THRESHOLD = 0.70;
+const MEDIUM_CONFIDENCE_THRESHOLD = 0.7;
 
 /**
  * Normalize title for comparison
@@ -33,11 +33,22 @@ const MEDIUM_CONFIDENCE_THRESHOLD = 0.70;
  * - Remove common articles
  */
 export function normalizeTitle(title: string): string {
-  return title
+  const normalized = title
     .toLowerCase()
     .replace(/[^\w\s]/g, ' ') // Remove punctuation
     .replace(/\s+/g, ' ') // Normalize whitespace
     .replace(/\b(a|an|the|of|and|or|in|on|for|to|with)\b/g, '') // Remove articles
+    .trim();
+
+  if (normalized.length > 0) return normalized;
+
+  // Guard: a title made entirely of stopwords (e.g. "Of the") would normalize to
+  // empty and produce phantom non-matches. Fall back to the punctuation-stripped
+  // form so short titles still cross-reference.
+  return title
+    .toLowerCase()
+    .replace(/[^\w\s]/g, ' ')
+    .replace(/\s+/g, ' ')
     .trim();
 }
 
@@ -165,7 +176,7 @@ export function yearSimilarity(year1?: number, year2?: number): number {
  */
 export function matchScore(
   paper1: { title: string; authors: string[]; year?: number },
-  paper2: { title: string; authors: string[]; year?: number }
+  paper2: { title: string; authors: string[]; year?: number },
 ): { total: number; title: number; author: number; year: number } {
   const title = titleSimilarity(paper1.title, paper2.title);
   const author = authorSimilarity(paper1.authors, paper2.authors);
@@ -181,7 +192,7 @@ export function matchScore(
  */
 export function findBestMatch(
   s2Paper: SemanticScholarPaper,
-  philarchiveRecords: PhilArchiveRecord[]
+  philarchiveRecords: PhilArchiveRecord[],
 ): MatchResult | null {
   if (philarchiveRecords.length === 0) return null;
 
@@ -193,7 +204,7 @@ export function findBestMatch(
 
     const scores = matchScore(
       { title: s2Paper.title, authors: s2Paper.authors, year: s2Paper.year },
-      { title: paRecord.title, authors: paRecord.authors, year: paRecord.year }
+      { title: paRecord.title, authors: paRecord.authors, year: paRecord.year },
     );
 
     if (scores.total > bestScore) {
@@ -248,7 +259,7 @@ export function isMediumConfidenceMatch(match: MatchResult): boolean {
 export function findCrossRefCandidates(
   title: string,
   philarchiveRecords: PhilArchiveRecord[],
-  limit: number = 10
+  limit: number = 10,
 ): PhilArchiveRecord[] {
   const normalizedSearch = normalizeTitle(title);
   const candidates: Array<{ record: PhilArchiveRecord; score: number }> = [];

@@ -68,15 +68,27 @@ export async function resolvePdf(input: PdfResolverInput): Promise<PdfResolution
   const work = input.doi
     ? await getOpenAlexWork(input.doi)
     : input.title
-      ? (await searchOpenAlex({ query: input.title, limit: 1 })).works[0] ?? null
+      ? ((await searchOpenAlex({ query: input.title, limit: 1 })).works[0] ?? null)
       : null;
   if (work) {
     if (work.pdfUrl) {
-      return { pdfUrl: work.pdfUrl, landingPageUrl: work.landingPageUrl, source: 'openalex', agentFetchable: true, oaStatus: work.oaStatus };
+      return {
+        pdfUrl: work.pdfUrl,
+        landingPageUrl: work.landingPageUrl,
+        source: 'openalex',
+        agentFetchable: true,
+        oaStatus: work.oaStatus,
+      };
     }
     if (work.isOpenAccess && (work.oaUrl || work.landingPageUrl)) {
       // OA but only a landing page is known (no direct PDF link).
-      return { pdfUrl: null, landingPageUrl: work.oaUrl ?? work.landingPageUrl, source: 'openalex', agentFetchable: true, oaStatus: work.oaStatus };
+      return {
+        pdfUrl: null,
+        landingPageUrl: work.oaUrl ?? work.landingPageUrl,
+        source: 'openalex',
+        agentFetchable: true,
+        oaStatus: work.oaStatus,
+      };
     }
   }
 

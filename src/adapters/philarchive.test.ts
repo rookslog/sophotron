@@ -163,7 +163,7 @@ describe('PhilArchive Adapter', () => {
 
       expect(mockFetch).toHaveBeenCalledWith(
         expect.stringContaining('resumptionToken=token123'),
-        expect.any(Object)
+        expect.any(Object),
       );
     });
   });
@@ -249,11 +249,14 @@ describe('PhilArchive Adapter', () => {
         vi.mocked(fs.existsSync).mockReturnValue(false);
         vi.mocked(fs.mkdirSync).mockReturnValue(undefined);
         vi.mocked(fs.writeFileSync).mockReturnValue(undefined);
+        vi.mocked(fs.renameSync).mockReturnValue(undefined);
 
         saveCache(mockCache);
 
         expect(fs.mkdirSync).toHaveBeenCalled();
+        // Atomic write: writes to a temp file, then renames into place.
         expect(fs.writeFileSync).toHaveBeenCalled();
+        expect(fs.renameSync).toHaveBeenCalled();
       });
     });
 

@@ -125,7 +125,10 @@ function saveCrossRefCache(): void {
       fs.mkdirSync(DATA_DIR, { recursive: true });
     }
     crossRefCache.lastUpdated = new Date().toISOString();
-    fs.writeFileSync(CROSSREF_CACHE_FILE, JSON.stringify(crossRefCache, null, 2));
+    // Atomic write (temp + rename) to avoid corrupting the cache on interruption.
+    const tmpFile = `${CROSSREF_CACHE_FILE}.tmp`;
+    fs.writeFileSync(tmpFile, JSON.stringify(crossRefCache, null, 2));
+    fs.renameSync(tmpFile, CROSSREF_CACHE_FILE);
   } catch (error) {
     console.error('Failed to save cross-ref cache:', error);
   }

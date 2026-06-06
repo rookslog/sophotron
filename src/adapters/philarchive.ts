@@ -369,7 +369,11 @@ export function saveCache(cache: PhilArchiveCache): void {
     if (!fs.existsSync(DATA_DIR)) {
       fs.mkdirSync(DATA_DIR, { recursive: true });
     }
-    fs.writeFileSync(CACHE_FILE, JSON.stringify(cache, null, 2));
+    // Atomic write: write to a temp file then rename, so an interrupted write
+    // can't corrupt the existing cache.
+    const tmpFile = `${CACHE_FILE}.tmp`;
+    fs.writeFileSync(tmpFile, JSON.stringify(cache, null, 2));
+    fs.renameSync(tmpFile, CACHE_FILE);
   } catch (error) {
     console.error('Failed to save PhilArchive cache:', error);
   }
@@ -401,7 +405,7 @@ export function updateCache(cache: PhilArchiveCache, records: PhilArchiveRecord[
 export function searchCachedRecords(
   cache: PhilArchiveCache,
   query: string,
-  limit: number = 10
+  limit: number = 10,
 ): PhilArchiveRecord[] {
   const normalizedQuery = query.toLowerCase();
   const results: PhilArchiveRecord[] = [];
@@ -424,7 +428,10 @@ export function searchCachedRecords(
 /**
  * Get cached record by ID
  */
-export function getCachedRecord(cache: PhilArchiveCache, id: string): PhilArchiveRecord | undefined {
+export function getCachedRecord(
+  cache: PhilArchiveCache,
+  id: string,
+): PhilArchiveRecord | undefined {
   return cache.records[id];
 }
 

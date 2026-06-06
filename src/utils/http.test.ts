@@ -11,7 +11,9 @@ const res = (status: number, body: unknown = {}, retryAfter?: string) => ({
   ok: status >= 200 && status < 300,
   status,
   statusText: `Status ${status}`,
-  headers: { get: (h: string) => (h.toLowerCase() === 'retry-after' ? retryAfter ?? null : null) },
+  headers: {
+    get: (h: string) => (h.toLowerCase() === 'retry-after' ? (retryAfter ?? null) : null),
+  },
   json: async () => body,
 });
 

@@ -38,7 +38,10 @@ export function backoffDelay(attempt: number, baseDelayMs: number, maxDelayMs: n
 }
 
 /** Parse a Retry-After header (delta-seconds or HTTP-date) into ms. */
-export function parseRetryAfter(headerValue: string | null | undefined, now: number = Date.now()): number | undefined {
+export function parseRetryAfter(
+  headerValue: string | null | undefined,
+  now: number = Date.now(),
+): number | undefined {
   if (!headerValue) return undefined;
   const seconds = Number(headerValue);
   if (!Number.isNaN(seconds)) return Math.max(0, seconds * 1000);
@@ -50,7 +53,10 @@ export function parseRetryAfter(headerValue: string | null | undefined, now: num
 async function fetchOnce(url: string, init: RequestInit, timeoutMs: number): Promise<Response> {
   if (!timeoutMs) return fetch(url, init);
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(new Error(`Request timed out after ${timeoutMs}ms`)), timeoutMs);
+  const timer = setTimeout(
+    () => controller.abort(new Error(`Request timed out after ${timeoutMs}ms`)),
+    timeoutMs,
+  );
   try {
     return await fetch(url, { ...init, signal: controller.signal });
   } finally {
@@ -66,7 +72,7 @@ async function fetchOnce(url: string, init: RequestInit, timeoutMs: number): Pro
 export async function fetchWithRetry(
   url: string,
   init: RequestInit = {},
-  opts: RetryOptions = {}
+  opts: RetryOptions = {},
 ): Promise<Response> {
   const retries = opts.retries ?? 3;
   const baseDelayMs = opts.baseDelayMs ?? 500;
@@ -103,12 +109,16 @@ export interface JsonResult<T> {
 export async function httpGetJson<T = unknown>(
   url: string,
   init: RequestInit = {},
-  opts: RetryOptions = {}
+  opts: RetryOptions = {},
 ): Promise<JsonResult<T>> {
   try {
     const response = await fetchWithRetry(url, { ...init, method: init.method ?? 'GET' }, opts);
     if (!response.ok) {
-      return { ok: false, status: response.status, error: `HTTP ${response.status} ${response.statusText}`.trim() };
+      return {
+        ok: false,
+        status: response.status,
+        error: `HTTP ${response.status} ${response.statusText}`.trim(),
+      };
     }
     const data = (await response.json()) as T;
     return { ok: true, status: response.status, data };

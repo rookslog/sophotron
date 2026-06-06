@@ -35,7 +35,9 @@ async function main() {
 
   console.log(`Total records fetched: ${total}`);
   console.log(`Active records: ${active.length} (${((active.length / total) * 100).toFixed(1)}%)`);
-  console.log(`Deleted records: ${deleted.length} (${((deleted.length / total) * 100).toFixed(1)}%)`);
+  console.log(
+    `Deleted records: ${deleted.length} (${((deleted.length / total) * 100).toFixed(1)}%)`,
+  );
   console.log(`Resumption token: ${result.resumptionToken ? 'Yes (more available)' : 'No'}`);
   console.log(`Complete list size: ${result.completeListSize || 'Unknown'}`);
 

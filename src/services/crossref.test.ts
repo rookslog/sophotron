@@ -38,9 +38,10 @@ vi.mock('../adapters/philarchive.js', async () => {
     loadCache: vi.fn(() => mockCache),
     saveCache: vi.fn(),
     searchCachedRecords: vi.fn((cache, query, limit) => {
-      const results = Object.values(cache.records).filter((r: any) =>
-        r.title.toLowerCase().includes(query.toLowerCase()) ||
-        (r.abstract && r.abstract.toLowerCase().includes(query.toLowerCase()))
+      const results = Object.values(cache.records).filter(
+        (r: any) =>
+          r.title.toLowerCase().includes(query.toLowerCase()) ||
+          (r.abstract && r.abstract.toLowerCase().includes(query.toLowerCase())),
       );
       return results.slice(0, limit);
     }),

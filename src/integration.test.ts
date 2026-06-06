@@ -101,7 +101,7 @@ describe.skipIf(SKIP)('Integration Tests', () => {
           searchSemanticScholar({
             query: search.query,
             limit: 3,
-          })
+          }),
         );
 
         if (result.error?.includes('429') || result.error?.includes('rate')) {
@@ -139,7 +139,9 @@ describe.skipIf(SKIP)('Integration Tests', () => {
       await delay(1000);
 
       // Use a known S2 paper ID (Nagel's bat paper)
-      const paper = await withRetry(() => getSemanticScholarPaper('4eb08cde61a49ac0b2e63c0ee30c4c93c0c58ca8'));
+      const paper = await withRetry(() =>
+        getSemanticScholarPaper('4eb08cde61a49ac0b2e63c0ee30c4c93c0c58ca8'),
+      );
 
       if (paper) {
         console.log(`Fetched by ID: "${paper.title}"`);
@@ -161,7 +163,7 @@ describe.skipIf(SKIP)('Integration Tests', () => {
         searchSemanticScholar({
           query: 'philosophy ethics',
           limit: 5,
-        })
+        }),
       );
 
       if (result.papers.length === 0) {
@@ -194,7 +196,7 @@ describe.skipIf(SKIP)('Integration Tests', () => {
         searchSemanticScholar({
           query: 'consciousness phenomenology',
           limit: 3,
-        })
+        }),
       );
 
       if (result.papers.length === 0) {
@@ -234,7 +236,7 @@ describe.skipIf(SKIP)('Integration Tests', () => {
         searchSemanticScholar({
           query: 'virtue ethics aristotle',
           limit: 3,
-        })
+        }),
       );
 
       if (s2Result.papers.length > 0) {

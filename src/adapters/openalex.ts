@@ -82,7 +82,7 @@ function shortId(value: string | undefined): string | undefined {
 
 /** Reconstruct a plain-text abstract from OpenAlex's inverted index. */
 export function reconstructAbstract(
-  inverted?: Record<string, number[]> | null
+  inverted?: Record<string, number[]> | null,
 ): string | undefined {
   if (!inverted) return undefined;
   const positions: Array<[number, string]> = [];
@@ -127,30 +127,43 @@ export function parseWork(data: Record<string, any>): OpenAlexWork {
 /**
  * Search OpenAlex works.
  */
-export async function searchOpenAlex(options: OpenAlexSearchOptions): Promise<OpenAlexSearchResult> {
+export async function searchOpenAlex(
+  options: OpenAlexSearchOptions,
+): Promise<OpenAlexSearchResult> {
   try {
     const url = new URL(OPENALEX_BASE);
     url.searchParams.set('search', options.query);
     url.searchParams.set('select', SELECT_FIELDS);
     url.searchParams.set('per-page', Math.min(Math.max(options.limit ?? 10, 1), 200).toString());
-    if (options.page !== undefined) url.searchParams.set('page', Math.max(options.page, 1).toString());
+    if (options.page !== undefined)
+      url.searchParams.set('page', Math.max(options.page, 1).toString());
 
     const filters: string[] = [];
     if (options.conceptId) filters.push(`concepts.id:${options.conceptId}`);
     if (options.openAccessOnly) filters.push('open_access.is_oa:true');
-    if (options.yearFrom !== undefined) filters.push(`from_publication_date:${options.yearFrom}-01-01`);
+    if (options.yearFrom !== undefined)
+      filters.push(`from_publication_date:${options.yearFrom}-01-01`);
     if (options.yearTo !== undefined) filters.push(`to_publication_date:${options.yearTo}-12-31`);
     if (filters.length) url.searchParams.set('filter', filters.join(','));
 
     politeParams(url);
 
-    const response = await fetchWithRetry(url.toString(), { headers: { Accept: 'application/json' } });
+    const response = await fetchWithRetry(url.toString(), {
+      headers: { Accept: 'application/json' },
+    });
 
     if (!response.ok) {
-      return { works: [], total: 0, error: `OpenAlex API error: ${response.status} ${response.statusText}` };
+      return {
+        works: [],
+        total: 0,
+        error: `OpenAlex API error: ${response.status} ${response.statusText}`,
+      };
     }
 
-    const data = (await response.json()) as { meta?: { count?: number }; results?: Record<string, any>[] };
+    const data = (await response.json()) as {
+      meta?: { count?: number };
+      results?: Record<string, any>[];
+    };
     const works = (data.results ?? []).map(parseWork);
     return { works, total: data.meta?.count ?? works.length };
   } catch (error) {
@@ -167,13 +180,17 @@ export async function getOpenAlexWork(idOrDoi: string): Promise<OpenAlexWork | n
   try {
     const trimmed = idOrDoi.trim();
     const isDoi = /^10\.\d{4,9}\//.test(trimmed) || /doi\.org\//i.test(trimmed);
-    const path = isDoi ? `doi:${shortId(trimmed)}` : encodeURIComponent(shortId(trimmed) ?? trimmed);
+    const path = isDoi
+      ? `doi:${shortId(trimmed)}`
+      : encodeURIComponent(shortId(trimmed) ?? trimmed);
 
     const url = new URL(`${OPENALEX_BASE}/${path}`);
     url.searchParams.set('select', SELECT_FIELDS);
     politeParams(url);
 
-    const response = await fetchWithRetry(url.toString(), { headers: { Accept: 'application/json' } });
+    const response = await fetchWithRetry(url.toString(), {
+      headers: { Accept: 'application/json' },
+    });
     if (!response.ok) {
       if (response.status === 404) return null;
       console.error(`OpenAlex work fetch failed: ${response.status}`);

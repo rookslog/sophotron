@@ -62,8 +62,11 @@ async function main() {
   for (const t of tools) console.log(`   • ${t.name}`);
   console.log('');
   const missing = EXPECTED_TOOLS.filter((n) => !names.includes(n));
-  note(missing.length === 0, `all ${EXPECTED_TOOLS.length} expected tools present` +
-    (missing.length ? ` (MISSING: ${missing.join(', ')})` : ''));
+  note(
+    missing.length === 0,
+    `all ${EXPECTED_TOOLS.length} expected tools present` +
+      (missing.length ? ` (MISSING: ${missing.join(', ')})` : ''),
+  );
 
   // search_philarchive — local cache, deterministic
   const pa = await client.callTool({
@@ -71,7 +74,9 @@ async function main() {
     arguments: { query: 'modal logic', limit: 3 },
   });
   let paCount = 0;
-  try { paCount = JSON.parse(firstText(pa)).count ?? 0; } catch {}
+  try {
+    paCount = JSON.parse(firstText(pa)).count ?? 0;
+  } catch {}
   note(paCount > 0, `search_philarchive("modal logic") → ${paCount} cached results`);
   if (paCount > 0) {
     const sample = JSON.parse(firstText(pa)).papers[0];
@@ -81,19 +86,43 @@ async function main() {
   // get_cache_stats — confirms caches loaded
   const stats = await client.callTool({ name: 'get_cache_stats', arguments: {} });
   let total = 0;
-  try { total = JSON.parse(firstText(stats)).philarchive.totalRecords ?? 0; } catch {}
+  try {
+    total = JSON.parse(firstText(stats)).philarchive.totalRecords ?? 0;
+  } catch {}
   note(total > 0, `get_cache_stats → ${total} PhilArchive records cached`);
 
   // search_openalex — live OpenAlex, OA-filtered (Cloudflare-free, reliable)
   const oa = await client.callTool({
     name: 'search_openalex',
-    arguments: { query: 'epistemic injustice', philosophy_only: true, open_access_only: true, limit: 3 },
+    arguments: {
+      query: 'epistemic injustice',
+      philosophy_only: true,
+      open_access_only: true,
+      limit: 3,
+    },
   });
   const oaText = firstText(oa);
-  let oaCount = 0, oaFirst = null;
-  try { const o = JSON.parse(oaText); oaCount = o.papers?.length ?? 0; oaFirst = o.papers?.[0]; } catch {}
-  note(oaCount > 0, `search_openalex("epistemic injustice", OA philosophy) → ${oaCount} results of ${(() => { try { return JSON.parse(oaText).total; } catch { return '?'; } })()}`);
-  if (oaFirst) console.log(`   e.g. "${String(oaFirst.title).slice(0, 60)}" (${oaFirst.year ?? '?'}) oaPDF=${oaFirst.pdfUrl ? 'yes' : 'no'}`);
+  let oaCount = 0,
+    oaFirst = null;
+  try {
+    const o = JSON.parse(oaText);
+    oaCount = o.papers?.length ?? 0;
+    oaFirst = o.papers?.[0];
+  } catch {}
+  note(
+    oaCount > 0,
+    `search_openalex("epistemic injustice", OA philosophy) → ${oaCount} results of ${(() => {
+      try {
+        return JSON.parse(oaText).total;
+      } catch {
+        return '?';
+      }
+    })()}`,
+  );
+  if (oaFirst)
+    console.log(
+      `   e.g. "${String(oaFirst.title).slice(0, 60)}" (${oaFirst.year ?? '?'}) oaPDF=${oaFirst.pdfUrl ? 'yes' : 'no'}`,
+    );
 
   // get_pdf — exercises the S2 → Unpaywall → OpenAlex → PhilArchive resolver chain
   const pdf = await client.callTool({
@@ -101,10 +130,12 @@ async function main() {
     arguments: { paper_id: '10.1007/s11019-014-9560-2' }, // a known green-OA philosophy paper
   });
   let pdfObj = {};
-  try { pdfObj = JSON.parse(firstText(pdf)); } catch {}
+  try {
+    pdfObj = JSON.parse(firstText(pdf));
+  } catch {}
   note(
     pdfObj.source && pdfObj.source !== 'none',
-    `get_pdf(DOI) → source=${pdfObj.source ?? '?'} agentFetchable=${pdfObj.agentFetchable} ${pdfObj.pdfUrl ? '(pdf)' : pdfObj.landingPageUrl ? '(landing)' : ''}`
+    `get_pdf(DOI) → source=${pdfObj.source ?? '?'} agentFetchable=${pdfObj.agentFetchable} ${pdfObj.pdfUrl ? '(pdf)' : pdfObj.landingPageUrl ? '(landing)' : ''}`,
   );
 
   // search_papers — live Semantic Scholar (rate-limit tolerant)
@@ -114,16 +145,25 @@ async function main() {
   });
   const s2text = firstText(s2);
   if (s2.isError || /rate limit|429/i.test(s2text)) {
-    console.log(`⚠ search_papers("epistemic injustice") → live S2 rate-limited (expected without API key)`);
+    console.log(
+      `⚠ search_papers("epistemic injustice") → live S2 rate-limited (expected without API key)`,
+    );
   } else {
-    let s2count = 0, first = null;
-    try { const o = JSON.parse(s2text); s2count = o.papers?.length ?? 0; first = o.papers?.[0]; } catch {}
+    let s2count = 0,
+      first = null;
+    try {
+      const o = JSON.parse(s2text);
+      s2count = o.papers?.length ?? 0;
+      first = o.papers?.[0];
+    } catch {}
     note(s2count > 0, `search_papers("epistemic injustice") → ${s2count} live S2 results`);
     if (first) console.log(`   e.g. "${String(first.title).slice(0, 70)}" (${first.year ?? '?'})`);
   }
 
   await client.close();
-  console.log(`\n${failures === 0 ? 'SMOKE TEST PASSED' : `SMOKE TEST FAILED (${failures} check(s))`}`);
+  console.log(
+    `\n${failures === 0 ? 'SMOKE TEST PASSED' : `SMOKE TEST FAILED (${failures} check(s))`}`,
+  );
   process.exit(failures === 0 ? 0 : 1);
 }
 

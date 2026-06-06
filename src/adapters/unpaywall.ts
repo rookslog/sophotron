@@ -49,7 +49,9 @@ export async function getUnpaywall(doi: string): Promise<UnpaywallResult | null>
     const url = new URL(`${UNPAYWALL_BASE}/${encodeURIComponent(normalized)}`);
     url.searchParams.set('email', getEmail());
 
-    const response = await fetchWithRetry(url.toString(), { headers: { Accept: 'application/json' } });
+    const response = await fetchWithRetry(url.toString(), {
+      headers: { Accept: 'application/json' },
+    });
     if (!response.ok) {
       if (response.status === 404 || response.status === 422) return null;
       console.error(`Unpaywall lookup failed: ${response.status}`);

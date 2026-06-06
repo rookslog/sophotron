@@ -210,7 +210,9 @@ export async function searchSemanticScholar(options: SearchOptions): Promise<Sea
 /**
  * Get details for a single paper by ID
  */
-export async function getSemanticScholarPaper(paperId: string): Promise<SemanticScholarPaper | null> {
+export async function getSemanticScholarPaper(
+  paperId: string,
+): Promise<SemanticScholarPaper | null> {
   try {
     const url = new URL(`${GRAPH_API_BASE}/paper/${encodeURIComponent(paperId)}`);
     url.searchParams.set('fields', PAPER_FIELDS);
@@ -240,7 +242,7 @@ export async function getSemanticScholarPaper(paperId: string): Promise<Semantic
  */
 export async function getRelatedPapers(
   paperId: string,
-  limit: number = 10
+  limit: number = 10,
 ): Promise<SemanticScholarPaper[]> {
   try {
     const url = new URL(`${RECOMMENDATIONS_API_BASE}/papers/${encodeURIComponent(paperId)}/`);
@@ -272,7 +274,7 @@ export async function getRelatedPapers(
  */
 export async function getCitations(
   paperId: string,
-  limit: number = 100
+  limit: number = 100,
 ): Promise<SemanticScholarPaper[]> {
   try {
     const url = new URL(`${GRAPH_API_BASE}/paper/${encodeURIComponent(paperId)}/citations`);
@@ -306,7 +308,7 @@ export async function getCitations(
  */
 export async function getReferences(
   paperId: string,
-  limit: number = 100
+  limit: number = 100,
 ): Promise<SemanticScholarPaper[]> {
   try {
     const url = new URL(`${GRAPH_API_BASE}/paper/${encodeURIComponent(paperId)}/references`);

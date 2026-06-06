@@ -24,3 +24,6 @@ coverage/
 *.tsbuildinfo
 .claude/
 .scratch/
+
+# Stray reference material dropped into the project dir (not part of the repo)
+texts/

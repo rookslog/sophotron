@@ -1,5 +1,5 @@
 {
-  "name": "@claude-enhanced/philpapers-mcp",
+  "name": "philpapers-mcp",
   "version": "0.3.0",
   "description": "MCP server for philosophy papers: Semantic Scholar + OpenAlex + Unpaywall + PhilArchive",
   "type": "module",
@@ -23,6 +23,9 @@
     "test:coverage": "vitest run --coverage",
     "typecheck": "tsc --noEmit",
     "smoke": "node scripts/smoke-test.mjs",
+    "check-key": "node scripts/check-key.mjs",
+    "format": "prettier --write \"src/**/*.ts\" \"scripts/**/*.mjs\"",
+    "format:check": "prettier --check \"src/**/*.ts\" \"scripts/**/*.mjs\"",
     "prepublishOnly": "npm run build"
   },
   "dependencies": {
@@ -34,6 +37,7 @@
   },
   "devDependencies": {
     "@types/node": "^20.0.0",
+    "prettier": "^3.3.0",
     "typescript": "^5.6.0",
     "vitest": "^2.0.0"
   },
@@ -42,9 +46,18 @@
   },
   "keywords": [
     "mcp",
+    "model-context-protocol",
     "philpapers",
+    "philarchive",
     "philosophy",
+    "semantic-scholar",
+    "openalex",
+    "unpaywall",
+    "open-access",
     "research"
   ],
+  "publishConfig": {
+    "access": "public"
+  },
   "license": "MIT"
 }

@@ -7,7 +7,13 @@ import { getUnpaywall } from './unpaywall.js';
 const mockFetch = vi.fn();
 global.fetch = mockFetch as unknown as typeof fetch;
 
-const ok = (body: unknown) => ({ ok: true, status: 200, statusText: 'OK', headers: { get: () => null }, json: async () => body });
+const ok = (body: unknown) => ({
+  ok: true,
+  status: 200,
+  statusText: 'OK',
+  headers: { get: () => null },
+  json: async () => body,
+});
 
 describe('unpaywall.ts', () => {
   beforeEach(() => {
@@ -30,7 +36,7 @@ describe('unpaywall.ts', () => {
           host_type: 'repository',
           license: 'cc-by',
         },
-      })
+      }),
     );
 
     const r = await getUnpaywall('10.1007/s11019-014-9560-2');
@@ -58,7 +64,12 @@ describe('unpaywall.ts', () => {
   });
 
   it('returns null on 404 (DOI unknown to Unpaywall)', async () => {
-    mockFetch.mockResolvedValueOnce({ ok: false, status: 404, statusText: 'NF', headers: { get: () => null } });
+    mockFetch.mockResolvedValueOnce({
+      ok: false,
+      status: 404,
+      statusText: 'NF',
+      headers: { get: () => null },
+    });
     expect(await getUnpaywall('10.1234/unknown')).toBeNull();
   });
 
@@ -66,6 +77,8 @@ describe('unpaywall.ts', () => {
     process.env.UNPAYWALL_EMAIL = 'someone@uni.edu';
     mockFetch.mockResolvedValueOnce(ok({ doi: '10.1234/x', is_oa: false }));
     await getUnpaywall('10.1234/x');
-    expect(decodeURIComponent(String(mockFetch.mock.calls[0][0]))).toContain('email=someone@uni.edu');
+    expect(decodeURIComponent(String(mockFetch.mock.calls[0][0]))).toContain(
+      'email=someone@uni.edu',
+    );
   });
 });

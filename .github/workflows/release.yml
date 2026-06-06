@@ -1,0 +1,39 @@
+name: Release
+
+# Publishes to npm when a v* tag is pushed. Requires an NPM_TOKEN repo secret.
+on:
+  push:
+    tags:
+      - 'v*'
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write # npm provenance
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          registry-url: 'https://registry.npmjs.org'
+          cache: npm
+
+      - run: npm ci
+
+      - name: Verify (typecheck, build, unit tests, smoke)
+        run: |
+          npm run typecheck
+          npm run build
+          npm test
+          npm run smoke
+        env:
+          CI: 'true'
+          SKIP_INTEGRATION: 'true'
+
+      - name: Publish to npm
+        run: npm publish --provenance --access public
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}

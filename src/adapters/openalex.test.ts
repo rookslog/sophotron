@@ -13,7 +13,13 @@ import {
 const mockFetch = vi.fn();
 global.fetch = mockFetch as unknown as typeof fetch;
 
-const ok = (body: unknown) => ({ ok: true, status: 200, statusText: 'OK', headers: { get: () => null }, json: async () => body });
+const ok = (body: unknown) => ({
+  ok: true,
+  status: 200,
+  statusText: 'OK',
+  headers: { get: () => null },
+  json: async () => body,
+});
 
 const SAMPLE_WORK = {
   id: 'https://openalex.org/W123',
@@ -27,7 +33,10 @@ const SAMPLE_WORK = {
     { author: { display_name: 'Havi Carel' } },
   ],
   open_access: { is_oa: true, oa_status: 'green', oa_url: 'https://repo.example/pdf' },
-  best_oa_location: { pdf_url: 'https://repo.example/paper.pdf', landing_page_url: 'https://repo.example/landing' },
+  best_oa_location: {
+    pdf_url: 'https://repo.example/paper.pdf',
+    landing_page_url: 'https://repo.example/landing',
+  },
   primary_location: { source: { display_name: 'Medicine, Health Care and Philosophy' } },
   abstract_inverted_index: { This: [0], paper: [1], examines: [2], injustice: [3] },
 };
@@ -99,7 +108,12 @@ describe('openalex.ts', () => {
     });
 
     it('returns an error object on API failure', async () => {
-      mockFetch.mockResolvedValueOnce({ ok: false, status: 500, statusText: 'err', headers: { get: () => null } });
+      mockFetch.mockResolvedValueOnce({
+        ok: false,
+        status: 500,
+        statusText: 'err',
+        headers: { get: () => null },
+      });
       const result = await searchOpenAlex({ query: 'q' });
       expect(result.works).toEqual([]);
       expect(result.error).toContain('500');
@@ -109,7 +123,9 @@ describe('openalex.ts', () => {
       process.env.OPENALEX_EMAIL = 'me@example.com';
       mockFetch.mockResolvedValueOnce(ok({ meta: { count: 0 }, results: [] }));
       await searchOpenAlex({ query: 'q' });
-      expect(decodeURIComponent(String(mockFetch.mock.calls[0][0]))).toContain('mailto=me@example.com');
+      expect(decodeURIComponent(String(mockFetch.mock.calls[0][0]))).toContain(
+        'mailto=me@example.com',
+      );
     });
   });
 
@@ -122,7 +138,12 @@ describe('openalex.ts', () => {
     });
 
     it('returns null on 404', async () => {
-      mockFetch.mockResolvedValueOnce({ ok: false, status: 404, statusText: 'NF', headers: { get: () => null } });
+      mockFetch.mockResolvedValueOnce({
+        ok: false,
+        status: 404,
+        statusText: 'NF',
+        headers: { get: () => null },
+      });
       expect(await getOpenAlexWork('W404')).toBeNull();
     });
   });
