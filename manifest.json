@@ -52,6 +52,6 @@
     }
   },
   "compatibility": {
-    "runtimes": { "node": ">=18.0.0" }
+    "runtimes": { "node": ">=22.0.0" }
   }
 }

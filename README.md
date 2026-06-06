@@ -25,7 +25,7 @@ npm run build
 npm run smoke   # optional: MCP stdio smoke test
 ```
 
-Requires Node.js ≥ 18.
+Requires Node.js ≥ 22.
 
 ## Configure
 

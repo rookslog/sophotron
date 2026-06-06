@@ -6,6 +6,9 @@ All notable changes to this project are documented here. Format follows
 
 ## [Unreleased]
 
+### Changed
+- **Minimum Node bumped to `>=22`** (was `>=18`); drops EOL Node 18 and maintenance Node 20, aligns with active LTS 22 / current 24. CI matrix is now `22, 24`. (D-009)
+
 ## [0.3.0] — 2026-06-05
 
 Revival + open-access expansion. See `DIAGNOSIS.md`, `INTENT.md`, and `DECISIONS.md`.
