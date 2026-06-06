@@ -1,0 +1,56 @@
+{
+  "manifest_version": "0.2",
+  "name": "philosophy-papers-mcp",
+  "display_name": "Philosophy Papers",
+  "version": "0.3.0",
+  "description": "Search and retrieve philosophy papers via Semantic Scholar + OpenAlex + Unpaywall, with a PhilArchive open-access cache.",
+  "long_description": "An MCP server for philosophy research. Semantic Scholar is the backbone (search, metadata, citations, references, SPECTER-based related papers). OpenAlex + Unpaywall provide Cloudflare-free open-access discovery and agent-fetchable PDFs. A local PhilArchive OAI-PMH cache adds philosophy-specific coverage and a best-effort PDF fallback. Runs fully keyless; an optional Semantic Scholar API key raises rate limits.",
+  "author": {
+    "name": "Logan Rooks"
+  },
+  "license": "MIT",
+  "keywords": ["mcp", "philosophy", "papers", "research", "semantic-scholar", "openalex", "philarchive", "open-access"],
+  "server": {
+    "type": "node",
+    "entry_point": "dist/index.js",
+    "mcp_config": {
+      "command": "node",
+      "args": ["${__dirname}/dist/index.js"],
+      "env": {
+        "SEMANTIC_SCHOLAR_API_KEY": "${user_config.semantic_scholar_api_key}",
+        "OPENALEX_EMAIL": "${user_config.contact_email}",
+        "UNPAYWALL_EMAIL": "${user_config.contact_email}"
+      }
+    }
+  },
+  "tools": [
+    { "name": "search_papers", "description": "Search philosophy papers via Semantic Scholar (PhilArchive-enriched)." },
+    { "name": "search_openalex", "description": "Search papers via OpenAlex with open-access PDF discovery." },
+    { "name": "get_paper", "description": "Get paper details by S2 ID, DOI, arXiv ID, or PhilArchive code." },
+    { "name": "get_citations", "description": "Get papers that cite a paper." },
+    { "name": "get_references", "description": "Get a paper's bibliography." },
+    { "name": "get_related", "description": "Get SPECTER-based related papers." },
+    { "name": "get_pdf", "description": "Resolve an open-access PDF (S2 → Unpaywall → OpenAlex → PhilArchive)." },
+    { "name": "search_philarchive", "description": "Search the local PhilArchive open-access cache." },
+    { "name": "harvest_philarchive", "description": "Incrementally harvest PhilArchive/PhilPapers OAI-PMH into the local cache." },
+    { "name": "get_cache_stats", "description": "Cache and cross-reference statistics." }
+  ],
+  "user_config": {
+    "semantic_scholar_api_key": {
+      "type": "string",
+      "title": "Semantic Scholar API key (optional)",
+      "description": "Optional. Raises Semantic Scholar rate limits. Request one at https://www.semanticscholar.org/product/api. Leave blank to run keyless.",
+      "sensitive": true,
+      "required": false
+    },
+    "contact_email": {
+      "type": "string",
+      "title": "Contact email for OpenAlex/Unpaywall (optional)",
+      "description": "Optional. Used for the OpenAlex and Unpaywall 'polite pool' (a courtesy identifier; not a credential).",
+      "required": false
+    }
+  },
+  "compatibility": {
+    "runtimes": { "node": ">=18.0.0" }
+  }
+}

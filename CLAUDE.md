@@ -1,0 +1,70 @@
+# CLAUDE.md — Project Guide for Agents
+
+This file orients an agent (or human) working on this repo over the long haul. Read it first, then `DIAGNOSIS.md` (current state) and `INTENT.md` (why things are the way they are).
+
+## What this is
+
+An MCP server for philosophy-paper search/retrieval over four open sources — **Semantic Scholar** (backbone), **OpenAlex** + **Unpaywall** (open-access/PDF layer), and a cached **PhilArchive** OAI-PMH harvest. 10 MCP tools, TypeScript, `@modelcontextprotocol/sdk` + `zod`. Single-user, interactive research is the design target — not high-scale serving.
+
+## Architecture (where things live)
+
+- `src/index.ts` — the MCP server: registers all 10 tools, wires adapters→services→tools. Start here to understand the surface.
+- `src/adapters/*` — one module per external API (`semantic-scholar`, `openalex`, `unpaywall`, `philarchive`). Adapters own URL building, parsing, and per-source quirks. **They never throw to callers**: return `{error}` / `null` / `[]`.
+- `src/services/*` — cross-source logic: `crossref.ts` (S2↔PhilArchive fuzzy matching + caches) and `pdf-resolver.ts` (the OA fallback chain).
+- `src/utils/http.ts` — **shared `fetchWithRetry`** (bounded exponential backoff + jitter on 429/5xx, `Retry-After`-aware, per-attempt timeout). New network calls should use it.
+- `src/utils/fuzzy-match.ts` — title/author similarity for DOI-less cross-referencing.
+- `data/*.json` — JSON caches (PhilArchive records, S2↔PhilArchive map). Resolved via `PHILPAPERS_DATA_DIR` or package-relative.
+
+## Conventions
+
+- **TypeScript, ESM, `.js` import specifiers** (NodeNext): import sibling modules as `'./foo.js'` even though the source is `.ts`.
+- **Strict mode.** Keep `npm run typecheck` clean (it checks *everything*, including tests).
+- **Adapters degrade gracefully** — catch network/parse errors, log to `stderr` (never stdout — stdout is the MCP transport), return an empty/typed result.
+- **Match the surrounding style**: small focused functions, JSDoc headers citing the relevant `_recovered/research-docs/RES-*` doc where one motivated the code.
+- **Every new module gets a `*.test.ts`** with mocked `global.fetch`. Network-dependent assertions go in the integration suite (gated by `SKIP_INTEGRATION`/`CI`).
+
+## Build / test / verify (the verification spine)
+
+```bash
+npm run build       # tsc -p tsconfig.build.json  (dist excludes tests/experiments)
+npm run typecheck   # tsc --noEmit  (full)
+npm test            # vitest; SKIP_INTEGRATION=true for unit-only (fast)
+npm run smoke       # MCP stdio smoke test — handshake + tools/list + live calls
+```
+
+A change isn't done until **build + typecheck + `SKIP_INTEGRATION=true npm test` + `npm run smoke` all pass.** The smoke test (`scripts/smoke-test.mjs`) is the closest thing to "does the server actually work for a client" and runs in CI.
+
+## The ledger discipline (auditable, append-only)
+
+This repo is set up for long-horizon, agent-managed development. Keep the trail honest:
+
+- **`DECISIONS.md`** — one ADR per non-trivial decision (Context / Decision / Consequences / Status), newest on top, IDs `D-NNN`. Add an entry *before or as* you make the decision, not after.
+- **`ACTIVITY-LOG.md`** — one line per meaningful step, newest at bottom. Convert relative dates to absolute.
+- **Tasks** — use the task tool for multi-step work; keep statuses current.
+- **`_recovered/`** — the research/design trail (read-only history). Don't edit; cite it.
+- Reference code as `path:line`. Don't commit secrets — `.env` is gitignored; never echo a key into the transcript or a commit.
+
+## Live-access reality (re-verify periodically — it moves)
+
+The single most important moving part (as of **2026-06-05**):
+
+- `philarchive.org` (OAI **and** `/archive/` PDFs) is **Cloudflare-403 to agents**. PhilArchive PDF URLs are best-effort, browser-only (`agentFetchable: false`).
+- `philpapers.org/oai.pl` is **open** and is the current harvest host (`PHILPAPERS_OAI_ENDPOINT`).
+- The PhilPapers JSON API + the recovered `PHILPAPERS_*` keys are **dead** (Cloudflare).
+- Semantic Scholar **429s hard without a key**; OpenAlex/Unpaywall/CrossRef are open.
+
+Which host is open vs blocked has **flipped before** (philarchive was open in Jan 2026). If something 403s, re-run the probes in `DIAGNOSIS.md` before assuming the code is broken.
+
+## Known issues / good first tasks
+
+See `DIAGNOSIS.md` "Known issues" and `INTENT.md` §6 (open questions). High-value, well-scoped:
+
+- Concurrency-safe rate limiter + atomic cache writes in `philarchive.ts`/`crossref.ts`.
+- DOI-first cross-referencing now that OpenAlex/Unpaywall provide DOIs (fuzzy match → last resort).
+- Spam/deleted-record filtering for the broader `philpapers.org/oai.pl` harvest feed; re-harvest/relabel the cache for provenance.
+- Drop `tldr` from outputs (null for philosophy); consider a SQLite backend at scale.
+- Wire `api.crossref.org` for DOI metadata enrichment.
+
+## Working with multi-agent workflows
+
+The intent reconstruction in this repo was produced by a fan-out workflow over the 27-doc research trail. For broad read/research/audit tasks, prefer that pattern (parallel readers → synthesis) over serial reading. Keep findings in the ledger, not just in chat.

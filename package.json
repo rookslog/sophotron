@@ -1,20 +1,29 @@
 {
   "name": "@claude-enhanced/philpapers-mcp",
-  "version": "0.1.0",
-  "description": "MCP server for browsing PhilPapers philosophy database",
+  "version": "0.3.0",
+  "description": "MCP server for philosophy papers: Semantic Scholar + OpenAlex + Unpaywall + PhilArchive",
   "type": "module",
   "main": "dist/index.js",
   "bin": {
     "philpapers-mcp": "dist/index.js"
   },
+  "author": "Logan Rooks",
+  "files": [
+    "dist",
+    "data",
+    "README.md",
+    "LICENSE"
+  ],
   "scripts": {
-    "build": "tsc",
-    "dev": "tsc --watch",
+    "build": "tsc -p tsconfig.build.json",
+    "dev": "tsc -p tsconfig.build.json --watch",
     "start": "node dist/index.js",
     "test": "vitest run",
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "smoke": "node scripts/smoke-test.mjs",
+    "prepublishOnly": "npm run build"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.0.0",
