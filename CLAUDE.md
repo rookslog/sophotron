@@ -26,13 +26,14 @@ An MCP server for philosophy-paper search/retrieval over four open sources — *
 ## Build / test / verify (the verification spine)
 
 ```bash
-npm run build       # tsc -p tsconfig.build.json  (dist excludes tests/experiments)
-npm run typecheck   # tsc --noEmit  (full)
-npm test            # vitest; SKIP_INTEGRATION=true for unit-only (fast)
-npm run smoke       # MCP stdio smoke test — handshake + tools/list + live calls
+npm run format:check # prettier --check (CI gates on this — run `npm run format` to fix)
+npm run build        # tsc -p tsconfig.build.json  (dist excludes tests/experiments)
+npm run typecheck    # tsc --noEmit  (full)
+npm test             # vitest; SKIP_INTEGRATION=true for unit-only (fast)
+npm run smoke        # MCP stdio smoke test — handshake + tools/list + live calls
 ```
 
-A change isn't done until **build + typecheck + `SKIP_INTEGRATION=true npm test` + `npm run smoke` all pass.** The smoke test (`scripts/smoke-test.mjs`) is the closest thing to "does the server actually work for a client" and runs in CI.
+A change isn't done until **`npm run format:check` + build + typecheck + `SKIP_INTEGRATION=true npm test` + `npm run smoke` all pass.** `format:check` is listed first because CI gates on it too: code that builds/typechecks/tests/smokes clean will still fail CI on a Prettier diff — run `npm run format` before pushing. The smoke test (`scripts/smoke-test.mjs`) is the closest thing to "does the server actually work for a client" and runs in CI.
 
 ## The ledger discipline (auditable, append-only)
 
