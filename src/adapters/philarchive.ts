@@ -11,6 +11,7 @@
 import { XMLParser } from 'fast-xml-parser';
 import * as fs from 'fs';
 import * as path from 'path';
+import { fileURLToPath } from 'url';
 
 // Types
 export interface PhilArchiveRecord {
@@ -41,9 +42,17 @@ export interface PhilArchiveCache {
 }
 
 // Constants
-const OAI_ENDPOINT = 'https://philarchive.org/oai.pl';
+// D-003 (2026-06-05): philarchive.org/oai.pl is now behind Cloudflare (HTTP 403
+// to automated clients). philpapers.org/oai.pl is the open OAI-PMH endpoint and
+// resolves the same record codes (a superset of PhilArchive's OA content).
+// Override via PHILPAPERS_OAI_ENDPOINT if Cloudflare behavior changes again.
+const OAI_ENDPOINT = process.env.PHILPAPERS_OAI_ENDPOINT || 'https://philpapers.org/oai.pl';
 const MIN_REQUEST_INTERVAL_MS = 500; // 2 req/sec max
-const DATA_DIR = path.join(process.cwd(), 'data');
+// Resolve the data dir relative to the package (works regardless of cwd, e.g.
+// global/MCPB installs); override with PHILPAPERS_DATA_DIR.
+const DATA_DIR =
+  process.env.PHILPAPERS_DATA_DIR ||
+  path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../data');
 const CACHE_FILE = path.join(DATA_DIR, 'philarchive-cache.json');
 
 let lastRequestTime = 0;
@@ -292,12 +301,7 @@ export async function getPhilArchiveRecord(id: string): Promise<PhilArchiveRecor
     const record = oaiPmh.GetRecord?.record;
     if (!record) return null;
 
-    // Parse single record using same logic
-    const tempResult = parseListRecords(
-      `<?xml version="1.0"?><OAI-PMH><ListRecords><record>${JSON.stringify(record)}</record></ListRecords></OAI-PMH>`
-    );
-
-    // Actually, let's parse it directly
+    // Parse the single record's fields directly.
     const header = record.header;
     if (!header) return null;
 

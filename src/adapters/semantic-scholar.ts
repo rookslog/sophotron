@@ -5,6 +5,8 @@
  * API Docs: https://api.semanticscholar.org/api-docs/
  */
 
+import { fetchWithRetry } from '../utils/http.js';
+
 // Types
 export interface SemanticScholarPaper {
   id: string;
@@ -159,7 +161,7 @@ export async function searchSemanticScholar(options: SearchOptions): Promise<Sea
       url.searchParams.set('offset', options.offset.toString());
     }
 
-    const response = await fetch(url.toString(), {
+    const response = await fetchWithRetry(url.toString(), {
       headers: buildHeaders(),
     });
 
@@ -213,7 +215,7 @@ export async function getSemanticScholarPaper(paperId: string): Promise<Semantic
     const url = new URL(`${GRAPH_API_BASE}/paper/${encodeURIComponent(paperId)}`);
     url.searchParams.set('fields', PAPER_FIELDS);
 
-    const response = await fetch(url.toString(), {
+    const response = await fetchWithRetry(url.toString(), {
       headers: buildHeaders(),
     });
 
@@ -245,7 +247,7 @@ export async function getRelatedPapers(
     url.searchParams.set('fields', CITATION_FIELDS);
     url.searchParams.set('limit', Math.min(limit, 500).toString());
 
-    const response = await fetch(url.toString(), {
+    const response = await fetchWithRetry(url.toString(), {
       headers: buildHeaders(),
     });
 
@@ -277,7 +279,7 @@ export async function getCitations(
     url.searchParams.set('fields', CITATION_FIELDS);
     url.searchParams.set('limit', Math.min(limit, 1000).toString());
 
-    const response = await fetch(url.toString(), {
+    const response = await fetchWithRetry(url.toString(), {
       headers: buildHeaders(),
     });
 
@@ -311,7 +313,7 @@ export async function getReferences(
     url.searchParams.set('fields', CITATION_FIELDS);
     url.searchParams.set('limit', Math.min(limit, 1000).toString());
 
-    const response = await fetch(url.toString(), {
+    const response = await fetchWithRetry(url.toString(), {
       headers: buildHeaders(),
     });
 

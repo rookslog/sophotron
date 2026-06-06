@@ -151,17 +151,26 @@ describe('semantic-scholar.ts', () => {
       expect(result.error).toContain('Network error');
     });
 
-    it('should handle rate limiting (429)', async () => {
-      mockFetch.mockResolvedValueOnce({
+    it('should handle rate limiting (429) after exhausting retries', async () => {
+      // fetchWithRetry retries 429s, so the mock must return 429 for every attempt.
+      // Fake timers fast-forward the exponential backoff sleeps.
+      vi.useFakeTimers();
+      mockFetch.mockResolvedValue({
         ok: false,
         status: 429,
         statusText: 'Too Many Requests',
+        headers: { get: () => null },
       });
 
-      const result = await searchSemanticScholar({ query: 'test' });
+      const promise = searchSemanticScholar({ query: 'test' });
+      await vi.runAllTimersAsync();
+      const result = await promise;
+      vi.useRealTimers();
 
       expect(result.papers).toEqual([]);
       expect(result.error?.toLowerCase()).toContain('rate');
+      // first attempt + 3 retries = 4 calls
+      expect(mockFetch.mock.calls.length).toBe(4);
     });
   });
 

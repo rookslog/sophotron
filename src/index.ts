@@ -37,13 +37,15 @@ import {
   searchPhilArchive,
   getCacheStatistics,
 } from './services/crossref.js';
+import { searchOpenAlex, PHILOSOPHY_CONCEPT_ID } from './adapters/openalex.js';
+import { resolvePdf } from './services/pdf-resolver.js';
 
 // Initialize caches on startup
 initializeCaches();
 
 const server = new McpServer({
   name: 'philosophy-papers-mcp',
-  version: '0.2.0',
+  version: '0.3.0',
 });
 
 // =============================================================================
@@ -318,6 +320,8 @@ server.registerTool(
                 {
                   pdfUrl: inferPdfUrl(paRecord),
                   source: 'philarchive',
+                  agentFetchable: false,
+                  note: 'PhilArchive URL is best-effort: philarchive.org is behind Cloudflare for automated clients, so open it in a browser.',
                   paperId: paRecord.id,
                   title: paRecord.title,
                 },
@@ -330,10 +334,21 @@ server.registerTool(
       }
     }
 
-    // Try S2
+    // Anchor metadata via S2 (DOI, title, S2 open-access PDF), then run the full
+    // open-access resolver chain: S2 -> Unpaywall -> OpenAlex -> PhilArchive.
     const s2Paper = await getSemanticScholarPaper(paper_id);
 
     if (!s2Paper) {
+      // No S2 record. If the id looks like a DOI, still try OA resolution by DOI.
+      const looksLikeDoi = /^10\.\d{4,9}\//.test(paper_id);
+      if (looksLikeDoi) {
+        const resolution = await resolvePdf({ doi: paper_id });
+        if (resolution.pdfUrl || resolution.landingPageUrl) {
+          return {
+            content: [{ type: 'text', text: JSON.stringify({ ...resolution, paperId: paper_id }, null, 2) }],
+          };
+        }
+      }
       return {
         content: [{ type: 'text', text: `Paper not found: ${paper_id}` }],
         isError: true,
@@ -341,27 +356,20 @@ server.registerTool(
     }
 
     const enriched = enrichWithPhilArchive(s2Paper);
+    const resolution = await resolvePdf({
+      doi: s2Paper.doi,
+      openAccessPdfUrl: s2Paper.openAccessPdfUrl,
+      title: s2Paper.title,
+      philarchiveUrl: enriched.philarchive?.pdfUrl,
+      philarchiveConfidence: enriched.philarchive?.matchConfidence,
+    });
 
-    if (!enriched.pdfUrl) {
-      return {
-        content: [
-          {
-            type: 'text',
-            text: JSON.stringify(
-              {
-                pdfUrl: null,
-                source: 'none',
-                message: 'No open access PDF available from S2 or PhilArchive',
-                paperId: s2Paper.id,
-                title: s2Paper.title,
-              },
-              null,
-              2
-            ),
-          },
-        ],
-      };
-    }
+    const note =
+      resolution.source === 'philarchive'
+        ? 'PhilArchive URL is best-effort and may require opening in a browser (philarchive.org is behind Cloudflare for automated clients).'
+        : resolution.source === 'none'
+          ? 'No open access PDF found via Semantic Scholar, Unpaywall, OpenAlex, or PhilArchive.'
+          : undefined;
 
     return {
       content: [
@@ -369,10 +377,15 @@ server.registerTool(
           type: 'text',
           text: JSON.stringify(
             {
-              pdfUrl: enriched.pdfUrl,
-              source: enriched.pdfSource,
+              pdfUrl: resolution.pdfUrl,
+              landingPageUrl: resolution.landingPageUrl,
+              source: resolution.source,
+              agentFetchable: resolution.agentFetchable,
+              oaStatus: resolution.oaStatus,
               paperId: s2Paper.id,
+              doi: s2Paper.doi,
               title: s2Paper.title,
+              note,
               philarchiveMatch: enriched.philarchive
                 ? {
                     id: enriched.philarchive.id,
@@ -520,12 +533,78 @@ server.registerTool(
 );
 
 // =============================================================================
+// Tool 10: Search OpenAlex (open-access discovery)
+// =============================================================================
+server.registerTool(
+  'search_openalex',
+  {
+    title: 'Search OpenAlex (open access)',
+    description:
+      'Search papers via OpenAlex with open-access full-text discovery. Complements Semantic Scholar; OpenAlex and the OA PDFs it points to are reachable by automated clients (unlike PhilArchive, which is Cloudflare-walled). Use philosophy_only to restrict to the OpenAlex Philosophy concept, and open_access_only to return only papers with OA full text.',
+    inputSchema: {
+      query: z.string().describe('Search query (title, author, keywords)'),
+      philosophy_only: z
+        .boolean()
+        .optional()
+        .describe('Restrict to the OpenAlex Philosophy concept (default: false)'),
+      year_from: z.number().optional().describe('Publication year start'),
+      year_to: z.number().optional().describe('Publication year end'),
+      open_access_only: z.boolean().optional().describe('Only papers with open-access full text'),
+      limit: z.number().min(1).max(50).optional().describe('Max results (default: 10)'),
+    },
+  },
+  async ({ query, philosophy_only, year_from, year_to, open_access_only, limit }) => {
+    const result = await searchOpenAlex({
+      query,
+      conceptId: philosophy_only ? PHILOSOPHY_CONCEPT_ID : undefined,
+      yearFrom: year_from,
+      yearTo: year_to,
+      openAccessOnly: open_access_only,
+      limit: limit ?? 10,
+    });
+
+    if (result.error) {
+      return {
+        content: [{ type: 'text', text: `OpenAlex error: ${result.error}` }],
+        isError: true,
+      };
+    }
+
+    const output = {
+      papers: result.works.map((w) => ({
+        id: w.id,
+        title: w.title,
+        authors: w.authors,
+        year: w.year,
+        doi: w.doi,
+        citationCount: w.citationCount,
+        isOpenAccess: w.isOpenAccess,
+        oaStatus: w.oaStatus,
+        pdfUrl: w.pdfUrl ?? null,
+        landingPageUrl: w.landingPageUrl,
+        abstract: w.abstract,
+        venue: w.venue,
+        url: w.url,
+      })),
+      total: result.total,
+      source: 'openalex',
+    };
+
+    return {
+      content: [{ type: 'text', text: JSON.stringify(output, null, 2) }],
+    };
+  }
+);
+
+// =============================================================================
 // Start Server
 // =============================================================================
 async function main() {
   const transport = new StdioServerTransport();
   await server.connect(transport);
-  console.error('Philosophy Papers MCP server running (S2 + PhilArchive hybrid)');
+  console.error(
+    'Philosophy Papers MCP server running (Semantic Scholar + OpenAlex + Unpaywall + PhilArchive)'
+  );
 }
 
 main().catch((error) => {

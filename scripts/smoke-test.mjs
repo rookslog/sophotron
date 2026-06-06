@@ -30,6 +30,7 @@ const EXPECTED_TOOLS = [
   'search_philarchive',
   'harvest_philarchive',
   'get_cache_stats',
+  'search_openalex',
 ];
 
 function firstText(result) {
@@ -82,6 +83,29 @@ async function main() {
   let total = 0;
   try { total = JSON.parse(firstText(stats)).philarchive.totalRecords ?? 0; } catch {}
   note(total > 0, `get_cache_stats → ${total} PhilArchive records cached`);
+
+  // search_openalex — live OpenAlex, OA-filtered (Cloudflare-free, reliable)
+  const oa = await client.callTool({
+    name: 'search_openalex',
+    arguments: { query: 'epistemic injustice', philosophy_only: true, open_access_only: true, limit: 3 },
+  });
+  const oaText = firstText(oa);
+  let oaCount = 0, oaFirst = null;
+  try { const o = JSON.parse(oaText); oaCount = o.papers?.length ?? 0; oaFirst = o.papers?.[0]; } catch {}
+  note(oaCount > 0, `search_openalex("epistemic injustice", OA philosophy) → ${oaCount} results of ${(() => { try { return JSON.parse(oaText).total; } catch { return '?'; } })()}`);
+  if (oaFirst) console.log(`   e.g. "${String(oaFirst.title).slice(0, 60)}" (${oaFirst.year ?? '?'}) oaPDF=${oaFirst.pdfUrl ? 'yes' : 'no'}`);
+
+  // get_pdf — exercises the S2 → Unpaywall → OpenAlex → PhilArchive resolver chain
+  const pdf = await client.callTool({
+    name: 'get_pdf',
+    arguments: { paper_id: '10.1007/s11019-014-9560-2' }, // a known green-OA philosophy paper
+  });
+  let pdfObj = {};
+  try { pdfObj = JSON.parse(firstText(pdf)); } catch {}
+  note(
+    pdfObj.source && pdfObj.source !== 'none',
+    `get_pdf(DOI) → source=${pdfObj.source ?? '?'} agentFetchable=${pdfObj.agentFetchable} ${pdfObj.pdfUrl ? '(pdf)' : pdfObj.landingPageUrl ? '(landing)' : ''}`
+  );
 
   // search_papers — live Semantic Scholar (rate-limit tolerant)
   const s2 = await client.callTool({

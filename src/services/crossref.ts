@@ -9,6 +9,7 @@
 
 import * as fs from 'fs';
 import * as path from 'path';
+import { fileURLToPath } from 'url';
 import type { SemanticScholarPaper } from '../adapters/semantic-scholar.js';
 import {
   loadCache,
@@ -75,8 +76,11 @@ export interface UnifiedPaper {
   pdfSource?: 'semantic_scholar' | 'philarchive' | 'none';
 }
 
-// Paths
-const DATA_DIR = path.join(process.cwd(), 'data');
+// Paths — relative to the package so installs find the bundled caches; override
+// with PHILPAPERS_DATA_DIR.
+const DATA_DIR =
+  process.env.PHILPAPERS_DATA_DIR ||
+  path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../data');
 const CROSSREF_CACHE_FILE = path.join(DATA_DIR, 'crossref-cache.json');
 
 // In-memory caches
