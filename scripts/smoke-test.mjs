@@ -52,6 +52,16 @@ async function main() {
     console.log(`${ok ? '✓' : '✗'} ${msg}`);
     if (!ok) failures++;
   };
+  // Live third-party API checks are informational in CI (a transient upstream
+  // hiccup shouldn't block a Dependabot PR); deterministic checks — handshake,
+  // tools/list, local cache, taxonomy — still gate. Run locally for hard checks.
+  const liveSoft = process.env.CI === 'true' || process.env.SMOKE_SKIP_LIVE === 'true';
+  const liveNote = (ok, msg) =>
+    liveSoft
+      ? console.log(
+          `${ok ? '✓' : 'ℹ'} ${msg}${ok ? '' : ' (live API unavailable — soft-skipped in CI)'}`,
+        )
+      : note(ok, msg);
 
   await client.connect(transport);
   console.log('— Connected (initialize handshake OK)\n');
@@ -124,7 +134,7 @@ async function main() {
     oaCount = o.papers?.length ?? 0;
     oaFirst = o.papers?.[0];
   } catch {}
-  note(
+  liveNote(
     oaCount > 0,
     `search_openalex("epistemic injustice", OA philosophy) → ${oaCount} results of ${(() => {
       try {
@@ -148,7 +158,7 @@ async function main() {
   try {
     pdfObj = JSON.parse(firstText(pdf));
   } catch {}
-  note(
+  liveNote(
     pdfObj.source && pdfObj.source !== 'none',
     `get_pdf(DOI) → source=${pdfObj.source ?? '?'} agentFetchable=${pdfObj.agentFetchable} ${pdfObj.pdfUrl ? '(pdf)' : pdfObj.landingPageUrl ? '(landing)' : ''}`,
   );
@@ -169,7 +179,7 @@ async function main() {
     const n = s2obj.papers?.length ?? 0;
     const fellBack =
       s2obj.source === 'openalex' ? ' [S2 rate-limited → fell back to OpenAlex]' : '';
-    note(
+    liveNote(
       n > 0,
       `search_papers("epistemic injustice") → ${n} results (source=${s2obj.source})${fellBack}`,
     );
