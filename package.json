@@ -1,0 +1,41 @@
+{
+  "name": "@claude-enhanced/philpapers-mcp",
+  "version": "0.1.0",
+  "description": "MCP server for browsing PhilPapers philosophy database",
+  "type": "module",
+  "main": "dist/index.js",
+  "bin": {
+    "philpapers-mcp": "dist/index.js"
+  },
+  "scripts": {
+    "build": "tsc",
+    "dev": "tsc --watch",
+    "start": "node dist/index.js",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "test:coverage": "vitest run --coverage",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.0.0",
+    "dotenv": "^16.4.0",
+    "fast-xml-parser": "^5.3.3",
+    "fastest-levenshtein": "^1.0.16",
+    "zod": "^3.23.0"
+  },
+  "devDependencies": {
+    "@types/node": "^20.0.0",
+    "typescript": "^5.6.0",
+    "vitest": "^2.0.0"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "keywords": [
+    "mcp",
+    "philpapers",
+    "philosophy",
+    "research"
+  ],
+  "license": "MIT"
+}

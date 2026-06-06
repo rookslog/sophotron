@@ -1,0 +1,25 @@
+# Dependencies
+node_modules/
+
+# Build output
+dist/
+
+# Environment
+.env
+.env.local
+
+# Cache
+data/taxonomy.json
+
+# IDE
+.vscode/
+.idea/
+
+# OS
+.DS_Store
+
+# Revival housekeeping
+_staging/
+coverage/
+*.tsbuildinfo
+.claude/
