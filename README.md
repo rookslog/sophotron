@@ -9,6 +9,7 @@ It combines four open sources, each doing what it does best:
 | **Semantic Scholar** | Search, metadata, citations, references, SPECTER-based related papers (the backbone) |
 | **OpenAlex** | Open-access discovery — agent-fetchable PDFs, ~11.5M OA philosophy works |
 | **Unpaywall** | DOI → best open-access PDF location |
+| **CrossRef** | Authoritative DOI metadata fallback (`get_paper` for DOIs Semantic Scholar lacks) |
 | **PhilArchive** | Philosophy-specific open-access cache (metadata + best-effort PDF links) |
 | **PhilPapers taxonomy** | Browse 6,134 expert-curated philosophy categories (cached snapshot) |
 

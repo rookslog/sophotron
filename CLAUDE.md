@@ -59,11 +59,9 @@ Which host is open vs blocked has **flipped before** (philarchive was open in Ja
 
 See `DIAGNOSIS.md` "Known issues" and `INTENT.md` §6 (open questions). High-value, well-scoped:
 
-- Concurrency-safe rate limiter + atomic cache writes in `philarchive.ts`/`crossref.ts`.
-- DOI-first cross-referencing now that OpenAlex/Unpaywall provide DOIs (fuzzy match → last resort).
+- Concurrency-safe (serialized) rate limiter in `philarchive.ts` (atomic cache writes already done, D-006).
 - Spam/deleted-record filtering for the broader `philpapers.org/oai.pl` harvest feed; re-harvest/relabel the cache for provenance.
-- Drop `tldr` from outputs (null for philosophy); consider a SQLite backend at scale.
-- Wire `api.crossref.org` for DOI metadata enrichment.
+- Drop `tldr` from outputs (null for philosophy). Storage stays JSON — SQLite deferred with a measurable revisit trigger (D-008).
 
 ## Working with multi-agent workflows
 

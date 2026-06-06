@@ -46,6 +46,7 @@ import {
   findCategories,
   getTaxonomyStats,
 } from './adapters/taxonomy.js';
+import { getCrossRefWork } from './adapters/crossref-api.js';
 
 // Initialize caches on startup
 initializeCaches();
@@ -208,6 +209,34 @@ server.registerTool(
     const s2Paper = await getSemanticScholarPaper(paper_id);
 
     if (!s2Paper) {
+      // S2 has no record. For a DOI, fall back to CrossRef for authoritative
+      // metadata (philosophy/humanities DOIs are often missing from S2) and
+      // resolve an open-access PDF via the chain.
+      if (/^10\.\d{4,9}\//.test(paper_id)) {
+        const cr = await getCrossRefWork(paper_id);
+        if (cr) {
+          const resolution = await resolvePdf({ doi: paper_id, title: cr.title });
+          const output = {
+            paper: {
+              id: cr.doi,
+              title: cr.title,
+              authors: cr.authors,
+              year: cr.year,
+              abstract: cr.abstract,
+              citationCount: cr.citationCount,
+              doi: cr.doi,
+              journal: cr.journal,
+              type: cr.type,
+              pdfUrl: resolution.pdfUrl,
+              pdfSource: resolution.source,
+              agentFetchable: resolution.agentFetchable,
+              url: cr.url,
+              source: 'crossref',
+            },
+          };
+          return { content: [{ type: 'text', text: JSON.stringify(output, null, 2) }] };
+        }
+      }
       return {
         content: [{ type: 'text', text: `Paper not found: ${paper_id}` }],
         isError: true,
