@@ -6,8 +6,15 @@ All notable changes to this project are documented here. Format follows
 
 ## [Unreleased]
 
+### Added
+- **`download_paper` / `read_paper`** — resolve an open-access PDF, extract its text, and store it as markdown (arxiv-mcp-server-compatible path; `ARXIV_MCP_STORAGE_PATH`), then read it back paginated. PhilArchive PDFs stay browser-only. (D-010)
+- **`library_add` / `library_remove` / `library_list`** — a personal paper library (JSON-on-disk) with tags and notes. (D-011)
+- **`recommend`** — "more like these" recommendations seeded by your library, via Semantic Scholar's hosted Recommendations API (SPECTER2; no local embeddings / Datasets download). (D-011)
+- Server now exposes **17 tools** (was 11).
+
 ### Changed
 - **Minimum Node bumped to `>=22`** (was `>=18`); drops EOL Node 18 and maintenance Node 20, aligns with active LTS 22 / current 24. CI matrix is now `22, 24`. (D-009)
+- **Semantic Scholar calls self-throttle** to S2's 1 req/s cumulative cap via a shared serial rate limiter (`SEMANTIC_SCHOLAR_MIN_INTERVAL_MS`, default 1100), with retry backoff floored at the same interval. (D-012)
 
 ## [0.3.0] — 2026-06-05
 
