@@ -39,6 +39,7 @@ import {
 } from './services/crossref.js';
 import { searchOpenAlex, PHILOSOPHY_CONCEPT_ID } from './adapters/openalex.js';
 import { resolvePdf } from './services/pdf-resolver.js';
+import { downloadPaper, readStoredPaper } from './services/paper-download.js';
 import {
   getTopLevelCategories,
   getChildCategories,
@@ -770,6 +771,73 @@ server.registerTool(
           ),
         },
       ],
+    };
+  },
+);
+
+// =============================================================================
+// Tool 12: Download Paper (fetch OA PDF → extract text → store as markdown)
+// =============================================================================
+server.registerTool(
+  'download_paper',
+  {
+    title: 'Download Paper',
+    description:
+      'Resolve the best open-access PDF for a paper, fetch it, extract its text, and store it as ' +
+      'markdown in the shared library (default ~/.arxiv-mcp-server/papers, override with ' +
+      'ARXIV_MCP_STORAGE_PATH). Returns a paper_id (slug) to pass to read_paper. PhilArchive PDFs ' +
+      'are browser-only (Cloudflare) and are not fetched — the URL is returned to open manually.',
+    inputSchema: {
+      paper_id: z.string().describe('A DOI, Semantic Scholar id, arXiv id, or PhilArchive code'),
+      title: z
+        .string()
+        .optional()
+        .describe('Paper title, used to resolve an OA PDF when no DOI/id match is found'),
+    },
+  },
+  async ({ paper_id, title }) => {
+    const result = await downloadPaper({ paperId: paper_id, title });
+    const isError = 'error' in result;
+    return {
+      content: [{ type: 'text', text: JSON.stringify(result, null, 2) }],
+      ...(isError ? { isError: true } : {}),
+    };
+  },
+);
+
+// =============================================================================
+// Tool 13: Read Paper (read back a stored paper, paginated)
+// =============================================================================
+server.registerTool(
+  'read_paper',
+  {
+    title: 'Read Paper',
+    description:
+      'Read back the markdown text of a paper previously stored by download_paper. Supports ' +
+      'pagination via start/max_chars. Reads {storageDir}/{paper_id}.md (shared with ' +
+      'arxiv-mcp-server). If the paper is not stored, returns an error asking to download_paper first.',
+    inputSchema: {
+      paper_id: z.string().describe('The slug returned by download_paper'),
+      start: z
+        .number()
+        .int()
+        .min(0)
+        .optional()
+        .describe('Character offset to start from (default 0)'),
+      max_chars: z
+        .number()
+        .int()
+        .min(1)
+        .optional()
+        .describe('Maximum characters to return (default 50000)'),
+    },
+  },
+  async ({ paper_id, start, max_chars }) => {
+    const result = await readStoredPaper(paper_id, start ?? 0, max_chars ?? 50000);
+    const isError = 'error' in result;
+    return {
+      content: [{ type: 'text', text: JSON.stringify(result, null, 2) }],
+      ...(isError ? { isError: true } : {}),
     };
   },
 );

@@ -34,7 +34,9 @@
     { "name": "search_philarchive", "description": "Search the local PhilArchive open-access cache." },
     { "name": "harvest_philarchive", "description": "Incrementally harvest PhilArchive/PhilPapers OAI-PMH into the local cache." },
     { "name": "get_cache_stats", "description": "Cache and cross-reference statistics." },
-    { "name": "browse_taxonomy", "description": "Browse the expert-curated PhilPapers category taxonomy (6,134 categories)." }
+    { "name": "browse_taxonomy", "description": "Browse the expert-curated PhilPapers category taxonomy (6,134 categories)." },
+    { "name": "download_paper", "description": "Resolve an open-access PDF, extract its text, and store it as markdown (arxiv-mcp-compatible)." },
+    { "name": "read_paper", "description": "Read back the markdown text of a paper previously stored by download_paper." }
   ],
   "user_config": {
     "semantic_scholar_api_key": {

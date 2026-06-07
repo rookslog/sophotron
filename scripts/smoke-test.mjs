@@ -15,10 +15,25 @@
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { fileURLToPath } from 'node:url';
-import { dirname, resolve } from 'node:path';
+import { dirname, resolve, join } from 'node:path';
+import os from 'node:os';
+import fs from 'node:fs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const serverEntry = resolve(__dirname, '..', 'dist', 'index.js');
+
+// Isolate the live download_paper check from the developer's / CI runner's real
+// ~/.arxiv-mcp-server/papers library: the spawned server is pointed here, and it
+// is removed on exit. Module-scoped so the top-level catch can clean up too.
+let smokeStorageDir;
+const cleanupSmokeStorage = () => {
+  if (!smokeStorageDir) return;
+  try {
+    fs.rmSync(smokeStorageDir, { recursive: true, force: true });
+  } catch {
+    /* best-effort */
+  }
+};
 
 const EXPECTED_TOOLS = [
   'search_papers',
@@ -32,6 +47,8 @@ const EXPECTED_TOOLS = [
   'get_cache_stats',
   'search_openalex',
   'browse_taxonomy',
+  'download_paper',
+  'read_paper',
 ];
 
 function firstText(result) {
@@ -40,10 +57,14 @@ function firstText(result) {
 }
 
 async function main() {
+  smokeStorageDir = fs.mkdtempSync(join(os.tmpdir(), 'philpapers-smoke-'));
   const transport = new StdioClientTransport({
     command: process.execPath,
     args: [serverEntry],
     stderr: 'pipe',
+    // Inherit the parent env (so .env-derived keys still reach the server) but
+    // redirect paper storage to the throwaway dir for this run.
+    env: { ...process.env, ARXIV_MCP_STORAGE_PATH: smokeStorageDir },
   });
   const client = new Client({ name: 'philpapers-smoke-test', version: '1.0.0' });
 
@@ -163,6 +184,52 @@ async function main() {
     `get_pdf(DOI) → source=${pdfObj.source ?? '?'} agentFetchable=${pdfObj.agentFetchable} ${pdfObj.pdfUrl ? '(pdf)' : pdfObj.landingPageUrl ? '(landing)' : ''}`,
   );
 
+  // download_paper → read_paper — exercises OA fetch → unpdf extract → store → read.
+  // SOFT: depends on a live OA host serving fetchable PDF bytes, so it never hard-fails.
+  const dl = await client.callTool({
+    name: 'download_paper',
+    arguments: { paper_id: '10.1007/s11019-014-9560-2' },
+  });
+  let dlObj = {};
+  try {
+    dlObj = JSON.parse(firstText(dl));
+  } catch {}
+  if (dlObj.paper_id && dlObj.storedPath) {
+    liveNote(
+      dlObj.charCount > 0,
+      `download_paper(DOI) → stored ${dlObj.charCount} chars as "${dlObj.paper_id}" (source=${dlObj.source})`,
+    );
+    const rd = await client.callTool({
+      name: 'read_paper',
+      arguments: { paper_id: dlObj.paper_id, max_chars: 200 },
+    });
+    let rdObj = {};
+    try {
+      rdObj = JSON.parse(firstText(rd));
+    } catch {}
+    liveNote(
+      rdObj.totalChars > 0 && rdObj.returnedChars >= 0,
+      `read_paper("${dlObj.paper_id}") → ${rdObj.returnedChars}/${rdObj.totalChars} chars (hasMore=${rdObj.hasMore})`,
+    );
+  } else {
+    console.log(
+      `ℹ download_paper(DOI) → ${dlObj.unavailable ? 'not agent-fetchable' : 'no fetchable PDF'} (soft-skipped): ${String(dlObj.message ?? dlObj.error ?? '').slice(0, 80)}`,
+    );
+    // read_paper on a missing id must still return the drop-in "download first" error.
+    const rdMiss = await client.callTool({
+      name: 'read_paper',
+      arguments: { paper_id: 'smoke-nonexistent-paper' },
+    });
+    let rdMissObj = {};
+    try {
+      rdMissObj = JSON.parse(firstText(rdMiss));
+    } catch {}
+    note(
+      typeof rdMissObj.error === 'string' && /download_paper/.test(rdMissObj.error),
+      `read_paper(missing) → returns "download first" error`,
+    );
+  }
+
   // search_papers — Semantic Scholar with automatic OpenAlex fallback on 429
   const s2 = await client.callTool({
     name: 'search_papers',
@@ -187,6 +254,7 @@ async function main() {
   }
 
   await client.close();
+  cleanupSmokeStorage();
   console.log(
     `\n${failures === 0 ? 'SMOKE TEST PASSED' : `SMOKE TEST FAILED (${failures} check(s))`}`,
   );
@@ -195,5 +263,6 @@ async function main() {
 
 main().catch((err) => {
   console.error('SMOKE TEST ERROR:', err);
+  cleanupSmokeStorage();
   process.exit(1);
 });
