@@ -18,8 +18,10 @@ import {
   searchSemanticScholar,
   getSemanticScholarPaper,
   getRelatedPapers,
+  getRecommendationsFromLists,
   getCitations,
   getReferences,
+  toS2PaperId,
 } from './adapters/semantic-scholar.js';
 import {
   harvestPhilArchive,
@@ -48,6 +50,16 @@ import {
   getTaxonomyStats,
 } from './adapters/taxonomy.js';
 import { getCrossRefWork } from './adapters/crossref-api.js';
+import {
+  loadLibrary,
+  saveLibrary,
+  upsertEntry,
+  removeEntry,
+  listEntries,
+  allTags,
+  positiveIds,
+  type LibraryEntry,
+} from './services/library.js';
 
 // Initialize caches on startup
 initializeCaches();
@@ -776,7 +788,160 @@ server.registerTool(
 );
 
 // =============================================================================
-// Tool 12: Download Paper (fetch OA PDF → extract text → store as markdown)
+// Tool 12: Add a paper to the personal library
+// =============================================================================
+server.registerTool(
+  'library_add',
+  {
+    title: 'Add to Library',
+    description:
+      'Save a paper to your personal library (the arxiv-sanity "library" primitive). Resolves metadata from Semantic Scholar (or CrossRef for a bare DOI) and stores it with optional tags and a note. The saved set is what `recommend` uses to suggest what to read next. Accepts a Semantic Scholar id, DOI, arXiv id, or PhilArchive code.',
+    inputSchema: {
+      paper_id: z.string().describe('S2 id, DOI, arXiv id, or PhilArchive code'),
+      tags: z
+        .array(z.string())
+        .optional()
+        .describe('Optional tags / reading-list buckets (e.g. ["phil-mind", "to-read"])'),
+      note: z.string().optional().describe('Optional free-text note'),
+    },
+  },
+  async ({ paper_id, tags, note }) => {
+    const entry: LibraryEntry = {
+      id: paper_id,
+      tags: tags ?? [],
+      note,
+      addedAt: new Date().toISOString(),
+    };
+
+    // Resolve metadata: Semantic Scholar first (also yields the canonical S2 id
+    // used to seed recommendations), then CrossRef for a bare DOI S2 lacks.
+    // Normalize DOIs to S2's canonical `DOI:<doi>` form for the lookup.
+    const s2 = await getSemanticScholarPaper(toS2PaperId(paper_id));
+    if (s2) {
+      entry.s2Id = s2.id;
+      entry.doi = s2.doi;
+      entry.title = s2.title;
+      entry.authors = s2.authors;
+      entry.year = s2.year;
+      entry.url = s2.url;
+    } else {
+      const bareDoi = paper_id.replace(/^https?:\/\/(dx\.)?doi\.org\//i, '');
+      if (/^10\.\d{4,9}\//.test(bareDoi)) {
+        const cr = await getCrossRefWork(paper_id);
+        if (cr) {
+          entry.doi = cr.doi;
+          entry.title = cr.title;
+          entry.authors = cr.authors;
+          entry.year = cr.year;
+          entry.url = cr.url;
+        }
+      } else if (
+        /^[A-Z0-9-]{3,8}$/i.test(paper_id) &&
+        !paper_id.includes('.') &&
+        !paper_id.includes('/')
+      ) {
+        // A PhilArchive code (an advertised input type) S2 didn't resolve —
+        // populate metadata from the local harvest cache so library_list shows
+        // real title/authors instead of blanks (mirrors get_paper).
+        const pa = getPhilArchiveById(paper_id.toUpperCase());
+        if (pa) {
+          entry.title = pa.title;
+          entry.authors = pa.authors;
+          entry.year = pa.year;
+          entry.url = pa.webUrl;
+        }
+      }
+    }
+
+    const lib = loadLibrary();
+    const { added } = upsertEntry(lib, entry);
+    try {
+      saveLibrary(lib);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Unknown error';
+      console.error('library_add: failed to persist library:', message);
+      return {
+        isError: true,
+        content: [
+          {
+            type: 'text',
+            text: JSON.stringify(
+              { added: false, error: `Failed to save library: ${message}` },
+              null,
+              2,
+            ),
+          },
+        ],
+      };
+    }
+
+    const output = {
+      added,
+      updated: !added,
+      entry,
+      librarySize: lib.entries.length,
+      ...(entry.s2Id
+        ? {}
+        : {
+            warning:
+              'No Semantic Scholar id resolved, so this paper is a weak seed for `recommend`. It is still saved.',
+          }),
+    };
+
+    return { content: [{ type: 'text', text: JSON.stringify(output, null, 2) }] };
+  },
+);
+
+// =============================================================================
+// Tool 13: Remove a paper from the personal library
+// =============================================================================
+server.registerTool(
+  'library_remove',
+  {
+    title: 'Remove from Library',
+    description: 'Remove a saved paper from your personal library by id, S2 id, or DOI.',
+    inputSchema: {
+      paper_id: z.string().describe('The id, S2 id, or DOI of the paper to remove'),
+    },
+  },
+  async ({ paper_id }) => {
+    const lib = loadLibrary();
+    const removed = removeEntry(lib, paper_id);
+    if (removed) {
+      try {
+        saveLibrary(lib);
+      } catch (error) {
+        const message = error instanceof Error ? error.message : 'Unknown error';
+        console.error('library_remove: failed to persist library:', message);
+        return {
+          isError: true,
+          content: [
+            {
+              type: 'text',
+              text: JSON.stringify(
+                { removed: false, error: `Failed to save library: ${message}` },
+                null,
+                2,
+              ),
+            },
+          ],
+        };
+      }
+    }
+
+    return {
+      content: [
+        {
+          type: 'text',
+          text: JSON.stringify({ removed, librarySize: lib.entries.length }, null, 2),
+        },
+      ],
+    };
+  },
+);
+
+// =============================================================================
+// Tool 14: Download Paper (fetch OA PDF → extract text → store as markdown)
 // =============================================================================
 server.registerTool(
   'download_paper',
@@ -806,7 +971,139 @@ server.registerTool(
 );
 
 // =============================================================================
-// Tool 13: Read Paper (read back a stored paper, paginated)
+// Tool 15: List the personal library
+// =============================================================================
+server.registerTool(
+  'library_list',
+  {
+    title: 'List Library',
+    description:
+      'List the papers in your personal library, newest first, optionally filtered to a tag. Also reports the set of tags in use.',
+    inputSchema: {
+      tag: z.string().optional().describe('Only list papers carrying this tag'),
+    },
+  },
+  async ({ tag }) => {
+    const lib = loadLibrary();
+    const entries = listEntries(lib, tag);
+
+    const output = {
+      tagFilter: tag ?? null,
+      count: entries.length,
+      tags: allTags(lib),
+      papers: entries.map((e) => ({
+        id: e.id,
+        s2Id: e.s2Id,
+        title: e.title,
+        authors: e.authors,
+        year: e.year,
+        doi: e.doi,
+        url: e.url,
+        tags: e.tags,
+        note: e.note,
+        addedAt: e.addedAt,
+      })),
+    };
+
+    return { content: [{ type: 'text', text: JSON.stringify(output, null, 2) }] };
+  },
+);
+
+// =============================================================================
+// Tool 15: Recommend papers from the library ("more like these")
+// =============================================================================
+server.registerTool(
+  'recommend',
+  {
+    title: 'Recommend Papers',
+    description:
+      'Recommend papers to read next, seeded by your library — the arxiv-sanity "more like these" feature. By default it uses your whole library as positive examples; pass `tag` to recommend from one reading-list bucket, or `paper_ids` to recommend ad hoc from specific papers. Powered by Semantic Scholar SPECTER2 embeddings; papers already in your library are excluded. Without a Semantic Scholar API key this may be rate-limited (HTTP 429).',
+    inputSchema: {
+      tag: z.string().optional().describe('Seed only from library papers carrying this tag'),
+      paper_ids: z
+        .array(z.string())
+        .optional()
+        .describe('Seed from these specific papers instead of the library'),
+      limit: z.number().min(1).max(100).optional().describe('Max recommendations (default 20)'),
+    },
+  },
+  async ({ tag, paper_ids, limit }) => {
+    const lib = loadLibrary();
+
+    let seeds: string[];
+    let basis: Record<string, unknown>;
+    if (paper_ids && paper_ids.length > 0) {
+      seeds = paper_ids;
+      basis = { source: 'paper_ids', seedCount: seeds.length };
+    } else {
+      const entries = listEntries(lib, tag);
+      seeds = positiveIds(entries);
+      basis = { source: 'library', tag: tag ?? null, seedCount: seeds.length };
+    }
+
+    if (seeds.length === 0) {
+      const reason = tag ? `No library papers with tag "${tag}".` : 'Your library is empty.';
+      return {
+        content: [
+          {
+            type: 'text',
+            text: JSON.stringify(
+              {
+                ...basis,
+                recommendations: [],
+                count: 0,
+                hint: `${reason} Add papers with library_add first.`,
+              },
+              null,
+              2,
+            ),
+          },
+        ],
+      };
+    }
+
+    // Exclude papers already in the library (and the seeds themselves) so
+    // recommendations are genuinely new.
+    const exclude = new Set<string>();
+    for (const e of lib.entries) {
+      if (e.s2Id) exclude.add(e.s2Id);
+      exclude.add(e.id);
+      if (e.doi) exclude.add(e.doi.toLowerCase());
+    }
+    for (const s of seeds) exclude.add(s);
+
+    const recs = await getRecommendationsFromLists(seeds, [], limit ?? 20);
+    const fresh = recs.filter(
+      (p) => !exclude.has(p.id) && !(p.doi && exclude.has(p.doi.toLowerCase())),
+    );
+
+    const output = {
+      basedOn: basis,
+      count: fresh.length,
+      recommendations: fresh.map((p) => ({
+        id: p.id,
+        title: p.title,
+        authors: p.authors,
+        year: p.year,
+        abstract: p.abstract,
+        doi: p.doi,
+        url: p.url,
+        openAccessPdfUrl: p.openAccessPdfUrl ?? null,
+        citationCount: p.citationCount,
+      })),
+      ...(fresh.length === 0
+        ? {
+            hint: 'No recommendations returned. Semantic Scholar may be rate-limited without an API key (set SEMANTIC_SCHOLAR_API_KEY), or the seed ids were not recognized.',
+          }
+        : {}),
+    };
+
+    return { content: [{ type: 'text', text: JSON.stringify(output, null, 2) }] };
+  },
+);
+
+// =============================================================================
+// Tool 17: Read Paper (read back a stored paper, paginated)
 // =============================================================================
 server.registerTool(
   'read_paper',

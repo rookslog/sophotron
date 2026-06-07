@@ -6,6 +6,7 @@
  */
 
 import { fetchWithRetry } from '../utils/http.js';
+import { createRateLimiter } from '../utils/rate-limit.js';
 
 // Types
 export interface SemanticScholarPaper {
@@ -81,9 +82,67 @@ const PAPER_FIELDS = [
 // Fields for citations/references/related
 const CITATION_FIELDS = ['paperId', 'title', 'authors', 'year', 'citationCount'].join(',');
 
+/**
+ * Normalize an identifier to Semantic Scholar's canonical paper-id form:
+ * - a bare DOI / doi.org URL → `DOI:<doi>` (S2 also resolves bare DOIs, so this
+ *   is canonicalization);
+ * - a bare arXiv id → `ARXIV:<id>` — REQUIRED: S2 404s on a bare arXiv id like
+ *   `1706.03762` but resolves `ARXIV:1706.03762`. Covers new-style `YYMM.NNNNN`
+ *   and legacy `archive/YYMMNNN` (with optional `vN`).
+ * Everything else — S2 hashes, already-prefixed ids, PhilArchive codes — passes
+ * through unchanged.
+ */
+export function toS2PaperId(raw: string): string {
+  const trimmed = raw.trim();
+  const bareDoi = trimmed.replace(/^https?:\/\/(dx\.)?doi\.org\//i, '');
+  if (/^10\.\d{4,9}\/\S+$/.test(bareDoi)) return `DOI:${bareDoi}`;
+  if (/^\d{4}\.\d{4,5}(v\d+)?$/.test(trimmed)) return `ARXIV:${trimmed}`;
+  if (/^[a-z-]+(\.[A-Z]{2,})?\/\d{7}(v\d+)?$/.test(trimmed)) return `ARXIV:${trimmed}`;
+  return trimmed;
+}
+
 /** Get API key at runtime */
 function getApiKey(): string | undefined {
   return process.env.SEMANTIC_SCHOLAR_API_KEY;
+}
+
+/**
+ * Self-throttle to honor Semantic Scholar's rate limit: 1 request/second
+ * CUMULATIVE across all endpoints (per the API-key grant email). A single
+ * limiter shared by EVERY S2 call below spaces requests ~1.1s apart to stay
+ * safely under the threshold — proactive, unlike `fetchWithRetry`'s reactive
+ * 429 backoff. Override/tune (or set 0 to disable) with
+ * SEMANTIC_SCHOLAR_MIN_INTERVAL_MS; auto-disabled under the unit-test runner.
+ */
+function s2MinIntervalMs(): number {
+  const override = process.env.SEMANTIC_SCHOLAR_MIN_INTERVAL_MS;
+  if (override !== undefined) {
+    const n = Number(override);
+    if (Number.isFinite(n) && n >= 0) return n;
+  }
+  if (process.env.VITEST) return 0;
+  return 1100;
+}
+
+const s2Limiter = createRateLimiter(s2MinIntervalMs);
+
+/**
+ * All Semantic Scholar HTTP goes through here: global throttle + shared retry.
+ *
+ * The limiter only spaces the START of consecutive scheduled calls. A 429/5xx
+ * retry happens INSIDE a single slot via `fetchWithRetry`, whose default backoff
+ * starts at 500ms — so without this floor a transient failure could fire a retry
+ * <1.1s after the first request and breach the cumulative 1 req/s budget. We
+ * therefore raise `fetchWithRetry`'s base backoff to the throttle interval so
+ * every within-slot retry also respects it. (Re-scheduling each retry through
+ * the limiter — the other obvious fix — would self-deadlock: `schedule()` chains
+ * onto the tail promise that the running task itself is.) A server `Retry-After`
+ * remains authoritative when present.
+ */
+function s2Fetch(url: string, init: RequestInit = {}): Promise<Response> {
+  const intervalMs = s2MinIntervalMs();
+  const retryOpts = intervalMs > 0 ? { baseDelayMs: intervalMs } : {};
+  return s2Limiter.schedule(() => fetchWithRetry(url, init, retryOpts));
 }
 
 /** Build headers for API requests */
@@ -161,7 +220,7 @@ export async function searchSemanticScholar(options: SearchOptions): Promise<Sea
       url.searchParams.set('offset', options.offset.toString());
     }
 
-    const response = await fetchWithRetry(url.toString(), {
+    const response = await s2Fetch(url.toString(), {
       headers: buildHeaders(),
     });
 
@@ -217,7 +276,7 @@ export async function getSemanticScholarPaper(
     const url = new URL(`${GRAPH_API_BASE}/paper/${encodeURIComponent(paperId)}`);
     url.searchParams.set('fields', PAPER_FIELDS);
 
-    const response = await fetchWithRetry(url.toString(), {
+    const response = await s2Fetch(url.toString(), {
       headers: buildHeaders(),
     });
 
@@ -249,7 +308,7 @@ export async function getRelatedPapers(
     url.searchParams.set('fields', CITATION_FIELDS);
     url.searchParams.set('limit', Math.min(limit, 500).toString());
 
-    const response = await fetchWithRetry(url.toString(), {
+    const response = await s2Fetch(url.toString(), {
       headers: buildHeaders(),
     });
 
@@ -270,6 +329,50 @@ export async function getRelatedPapers(
 }
 
 /**
+ * Recommend papers from a SET of seed papers ("more like these").
+ *
+ * Same SPECTER2-embedding engine as `getRelatedPapers`, but seeded by a whole
+ * library / reading list via S2's multi-paper recommendations endpoint (POST
+ * positive + optional negative ids → ranked candidates). This is the arxiv-sanity
+ * pattern — positive examples in, ranked recommendations out — computed
+ * server-side, so no local embedding index is needed. Returns [] for an empty
+ * seed list or on any error (keyless S2 may 429).
+ */
+export async function getRecommendationsFromLists(
+  positivePaperIds: string[],
+  negativePaperIds: string[] = [],
+  limit: number = 20,
+): Promise<SemanticScholarPaper[]> {
+  if (positivePaperIds.length === 0) return [];
+
+  try {
+    const url = new URL(`${RECOMMENDATIONS_API_BASE}/papers/`);
+    url.searchParams.set('fields', SEARCH_FIELDS);
+    url.searchParams.set('limit', Math.min(limit, 500).toString());
+
+    const response = await s2Fetch(url.toString(), {
+      method: 'POST',
+      headers: { ...buildHeaders(), 'Content-Type': 'application/json' },
+      body: JSON.stringify({ positivePaperIds, negativePaperIds }),
+    });
+
+    if (!response.ok) {
+      console.error(`Semantic Scholar list recommendations failed: ${response.status}`);
+      return [];
+    }
+
+    const data = (await response.json()) as {
+      recommendedPapers?: Record<string, unknown>[];
+    };
+
+    return (data.recommendedPapers || []).map(parsePaper);
+  } catch (error) {
+    console.error('Semantic Scholar list recommendations failed:', error);
+    return [];
+  }
+}
+
+/**
  * Get papers that cite the given paper
  */
 export async function getCitations(
@@ -281,7 +384,7 @@ export async function getCitations(
     url.searchParams.set('fields', CITATION_FIELDS);
     url.searchParams.set('limit', Math.min(limit, 1000).toString());
 
-    const response = await fetchWithRetry(url.toString(), {
+    const response = await s2Fetch(url.toString(), {
       headers: buildHeaders(),
     });
 
@@ -315,7 +418,7 @@ export async function getReferences(
     url.searchParams.set('fields', CITATION_FIELDS);
     url.searchParams.set('limit', Math.min(limit, 1000).toString());
 
-    const response = await fetchWithRetry(url.toString(), {
+    const response = await s2Fetch(url.toString(), {
       headers: buildHeaders(),
     });
 

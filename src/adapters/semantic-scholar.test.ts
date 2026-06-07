@@ -8,8 +8,10 @@ import {
   searchSemanticScholar,
   getSemanticScholarPaper,
   getRelatedPapers,
+  getRecommendationsFromLists,
   getCitations,
   getReferences,
+  toS2PaperId,
 } from './semantic-scholar.js';
 
 // Mock fetch
@@ -368,5 +370,141 @@ describe('semantic-scholar.ts', () => {
       expect(callUrl).toContain('api.semanticscholar.org/graph/v1/paper/abc123/references');
       expect(callUrl).toContain('limit=50');
     });
+  });
+});
+
+describe('getRecommendationsFromLists', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    delete process.env.SEMANTIC_SCHOLAR_API_KEY;
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('POSTs positive ids and returns parsed recommendations', async () => {
+    mockFetch.mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({
+        recommendedPapers: [
+          {
+            paperId: 'rec1',
+            title: 'A Recommended Paper',
+            authors: [{ name: 'Jane Doe' }],
+            year: 2020,
+            externalIds: { DOI: '10.1234/rec1' },
+            openAccessPdf: { url: 'https://example.com/rec1.pdf' },
+          },
+        ],
+      }),
+    });
+
+    const result = await getRecommendationsFromLists(['seedA', 'seedB'], [], 5);
+
+    expect(mockFetch).toHaveBeenCalledTimes(1);
+    const [url, init] = mockFetch.mock.calls[0];
+    expect(String(url)).toContain('api.semanticscholar.org/recommendations/v1/papers/');
+    expect(init.method).toBe('POST');
+    const body = JSON.parse(init.body as string);
+    expect(body.positivePaperIds).toEqual(['seedA', 'seedB']);
+    expect(body.negativePaperIds).toEqual([]);
+    expect(result).toHaveLength(1);
+    expect(result[0].id).toBe('rec1');
+    expect(result[0].doi).toBe('10.1234/rec1');
+    expect(result[0].openAccessPdfUrl).toBe('https://example.com/rec1.pdf');
+  });
+
+  it('returns [] for an empty seed list without calling the API', async () => {
+    const result = await getRecommendationsFromLists([], [], 5);
+    expect(result).toEqual([]);
+    expect(mockFetch).not.toHaveBeenCalled();
+  });
+
+  it('returns [] on a non-ok response', async () => {
+    // 404 is non-retryable, so this exercises the `!response.ok` branch directly
+    // (a real keyless 429 would back off/retry — covered by the search tests).
+    mockFetch.mockResolvedValue({ ok: false, status: 404 });
+    const result = await getRecommendationsFromLists(['seedA'], [], 5);
+    expect(result).toEqual([]);
+  });
+});
+
+describe('toS2PaperId', () => {
+  it('prefixes a bare DOI with DOI:', () => {
+    expect(toS2PaperId('10.18653/v1/N18-3011')).toBe('DOI:10.18653/v1/N18-3011');
+  });
+
+  it('strips a doi.org URL down to the canonical DOI: form', () => {
+    expect(toS2PaperId('https://doi.org/10.1007/s11019-014-9560-2')).toBe(
+      'DOI:10.1007/s11019-014-9560-2',
+    );
+    expect(toS2PaperId('http://dx.doi.org/10.1007/s11019-014-9560-2')).toBe(
+      'DOI:10.1007/s11019-014-9560-2',
+    );
+  });
+
+  it('passes non-DOI ids through unchanged', () => {
+    expect(toS2PaperId('649def34f8be52c8b66281af98ae884c09aef38b')).toBe(
+      '649def34f8be52c8b66281af98ae884c09aef38b',
+    );
+    expect(toS2PaperId('ARXIV:2106.15928')).toBe('ARXIV:2106.15928');
+    expect(toS2PaperId('VAROAT')).toBe('VAROAT'); // PhilArchive-style code
+  });
+
+  it('trims surrounding whitespace', () => {
+    expect(toS2PaperId('  10.1234/abc  ')).toBe('DOI:10.1234/abc');
+  });
+
+  it('prefixes bare arXiv ids with ARXIV: (S2 404s on the bare form)', () => {
+    expect(toS2PaperId('1706.03762')).toBe('ARXIV:1706.03762'); // new-style
+    expect(toS2PaperId('2106.15928v2')).toBe('ARXIV:2106.15928v2'); // with version
+    expect(toS2PaperId('hep-th/9901001')).toBe('ARXIV:hep-th/9901001'); // legacy
+    expect(toS2PaperId('math.GT/0309136')).toBe('ARXIV:math.GT/0309136'); // legacy + subclass
+  });
+
+  it('does not mistake an already-prefixed arXiv id or a DOI for a bare arXiv id', () => {
+    expect(toS2PaperId('ARXIV:1706.03762')).toBe('ARXIV:1706.03762'); // unchanged
+    expect(toS2PaperId('10.1234/5678')).toBe('DOI:10.1234/5678'); // DOI wins, not arXiv
+  });
+});
+
+describe('s2Fetch retry throttling', () => {
+  const prevInterval = process.env.SEMANTIC_SCHOLAR_MIN_INTERVAL_MS;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  afterEach(() => {
+    if (prevInterval === undefined) delete process.env.SEMANTIC_SCHOLAR_MIN_INTERVAL_MS;
+    else process.env.SEMANTIC_SCHOLAR_MIN_INTERVAL_MS = prevInterval;
+  });
+
+  it('spaces a within-slot retry by at least the configured throttle interval', async () => {
+    // A 5xx retry happens INSIDE one limiter slot via fetchWithRetry, so the
+    // limiter alone cannot keep it under the cumulative 1 req/s budget — s2Fetch
+    // must floor fetchWithRetry's backoff at the interval. Use a small interval
+    // (real timers) so the test stays fast while still proving the floor.
+    process.env.SEMANTIC_SCHOLAR_MIN_INTERVAL_MS = '60';
+    const callTimes: number[] = [];
+    mockFetch.mockImplementation(async () => {
+      callTimes.push(Date.now());
+      if (callTimes.length === 1) {
+        return {
+          ok: false,
+          status: 503,
+          statusText: 'Service Unavailable',
+          headers: { get: () => null }, // no Retry-After → backoff governs
+        };
+      }
+      return { ok: true, json: async () => ({ paperId: 'x', title: 'X' }) };
+    });
+
+    const paper = await getSemanticScholarPaper('x');
+
+    expect(paper?.id).toBe('x');
+    expect(callTimes).toHaveLength(2); // initial 503 + one retry
+    expect(callTimes[1] - callTimes[0]).toBeGreaterThanOrEqual(60);
   });
 });

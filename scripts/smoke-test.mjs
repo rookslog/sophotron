@@ -49,6 +49,10 @@ const EXPECTED_TOOLS = [
   'browse_taxonomy',
   'download_paper',
   'read_paper',
+  'library_add',
+  'library_remove',
+  'library_list',
+  'recommend',
 ];
 
 function firstText(result) {

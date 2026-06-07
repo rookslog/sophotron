@@ -36,7 +36,11 @@
     { "name": "get_cache_stats", "description": "Cache and cross-reference statistics." },
     { "name": "browse_taxonomy", "description": "Browse the expert-curated PhilPapers category taxonomy (6,134 categories)." },
     { "name": "download_paper", "description": "Resolve an open-access PDF, extract its text, and store it as markdown (arxiv-mcp-compatible)." },
-    { "name": "read_paper", "description": "Read back the markdown text of a paper previously stored by download_paper." }
+    { "name": "read_paper", "description": "Read back the markdown text of a paper previously stored by download_paper." },
+    { "name": "library_add", "description": "Save a paper to your personal library with optional tags and a note." },
+    { "name": "library_remove", "description": "Remove a saved paper from your personal library by id, S2 id, or DOI." },
+    { "name": "library_list", "description": "List your saved library papers, optionally filtered by tag." },
+    { "name": "recommend", "description": "Recommend papers to read next, seeded by your library (\"more like these\")." }
   ],
   "user_config": {
     "semantic_scholar_api_key": {
