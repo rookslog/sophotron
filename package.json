@@ -1,19 +1,19 @@
 {
-  "name": "philosophy-papers-mcp",
+  "name": "sophotron",
   "version": "0.3.0",
-  "description": "MCP server for philosophy papers: Semantic Scholar + OpenAlex + Unpaywall + PhilArchive, with PhilPapers taxonomy browsing",
+  "description": "Sophotron — an MCP server for philosophy-paper search & retrieval: Semantic Scholar + OpenAlex + Unpaywall, a cached PhilArchive harvest, and PhilPapers taxonomy browsing.",
   "type": "module",
   "main": "dist/index.js",
   "bin": {
-    "philpapers-mcp": "dist/index.js"
+    "sophotron-mcp": "dist/index.js"
   },
   "author": "Logan Rooks",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/loganrooks/philpapers-mcp.git"
+    "url": "git+https://github.com/loganrooks/sophotron.git"
   },
-  "homepage": "https://github.com/loganrooks/philpapers-mcp#readme",
-  "bugs": "https://github.com/loganrooks/philpapers-mcp/issues",
+  "homepage": "https://github.com/loganrooks/sophotron#readme",
+  "bugs": "https://github.com/loganrooks/sophotron/issues",
   "files": [
     "dist",
     "data",
@@ -52,6 +52,7 @@
     "node": ">=22"
   },
   "keywords": [
+    "sophotron",
     "mcp",
     "model-context-protocol",
     "philpapers",

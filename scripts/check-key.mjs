@@ -71,9 +71,7 @@ if (!S2_KEY) {
 // --- Open-access sources reachability ---
 console.log('\nOpen-access sources (no key needed):');
 const email =
-  process.env.UNPAYWALL_EMAIL ||
-  process.env.OPENALEX_EMAIL ||
-  'philpapers-mcp@users.noreply.github.com';
+  process.env.UNPAYWALL_EMAIL || process.env.OPENALEX_EMAIL || 'sophotron@users.noreply.github.com';
 const oa = await timed(
   `https://api.openalex.org/works?search=phenomenology&per-page=1&mailto=${email}`,
 );

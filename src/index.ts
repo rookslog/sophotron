@@ -66,7 +66,7 @@ import {
 initializeCaches();
 
 const server = new McpServer({
-  name: 'philosophy-papers-mcp',
+  name: 'sophotron',
   version: '0.3.0',
 });
 

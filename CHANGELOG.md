@@ -13,6 +13,7 @@ All notable changes to this project are documented here. Format follows
 - Server now exposes **17 tools** (was 11).
 
 ### Changed
+- **Renamed the package/product to `sophotron`** (was `philosophy-papers-mcp`). The MCP server is now the `sophotron-mcp` bin; product-config env vars are `SOPHOTRON_*` (was `PHILPAPERS_*`); the library lives at `~/.sophotron/`. PhilPapers/PhilArchive *data-source* references (adapter, tools, taxonomy, harvest URL, keywords) are unchanged. (D-013)
 - **Minimum Node bumped to `>=22`** (was `>=18`); drops EOL Node 18 and maintenance Node 20, aligns with active LTS 22 / current 24. CI matrix is now `22, 24`. (D-009)
 - **Semantic Scholar calls self-throttle** to S2's 1 req/s cumulative cap via a shared serial rate limiter (`SEMANTIC_SCHOLAR_MIN_INTERVAL_MS`, default 1100), with retry backoff floored at the same interval. (D-012)
 

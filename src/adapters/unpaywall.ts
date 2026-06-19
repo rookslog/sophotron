@@ -12,7 +12,7 @@
 import { fetchWithRetry } from '../utils/http.js';
 
 const UNPAYWALL_BASE = 'https://api.unpaywall.org/v2';
-const DEFAULT_EMAIL = 'philpapers-mcp@users.noreply.github.com';
+const DEFAULT_EMAIL = 'sophotron@users.noreply.github.com';
 
 export interface UnpaywallResult {
   doi: string;

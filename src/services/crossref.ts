@@ -77,9 +77,9 @@ export interface UnifiedPaper {
 }
 
 // Paths — relative to the package so installs find the bundled caches; override
-// with PHILPAPERS_DATA_DIR.
+// with SOPHOTRON_DATA_DIR.
 const DATA_DIR =
-  process.env.PHILPAPERS_DATA_DIR ||
+  process.env.SOPHOTRON_DATA_DIR ||
   path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../data');
 const CROSSREF_CACHE_FILE = path.join(DATA_DIR, 'crossref-cache.json');
 

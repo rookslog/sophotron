@@ -29,12 +29,12 @@ describe('library.ts', () => {
   let tmpFile: string;
 
   beforeEach(() => {
-    tmpFile = path.join(os.tmpdir(), `philpapers-lib-test-${process.pid}-${Date.now()}.json`);
-    process.env.PHILPAPERS_LIBRARY_PATH = tmpFile;
+    tmpFile = path.join(os.tmpdir(), `sophotron-lib-test-${process.pid}-${Date.now()}.json`);
+    process.env.SOPHOTRON_LIBRARY_PATH = tmpFile;
   });
 
   afterEach(() => {
-    delete process.env.PHILPAPERS_LIBRARY_PATH;
+    delete process.env.SOPHOTRON_LIBRARY_PATH;
     // Sweep the temp file plus any .tmp / .corrupt-* siblings this test created.
     const dir = path.dirname(tmpFile);
     const base = path.basename(tmpFile);
@@ -43,7 +43,7 @@ describe('library.ts', () => {
     }
   });
 
-  it('resolveLibraryPath honors PHILPAPERS_LIBRARY_PATH', () => {
+  it('resolveLibraryPath honors SOPHOTRON_LIBRARY_PATH', () => {
     expect(resolveLibraryPath()).toBe(tmpFile);
   });
 

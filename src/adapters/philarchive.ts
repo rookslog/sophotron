@@ -45,13 +45,13 @@ export interface PhilArchiveCache {
 // D-003 (2026-06-05): philarchive.org/oai.pl is now behind Cloudflare (HTTP 403
 // to automated clients). philpapers.org/oai.pl is the open OAI-PMH endpoint and
 // resolves the same record codes (a superset of PhilArchive's OA content).
-// Override via PHILPAPERS_OAI_ENDPOINT if Cloudflare behavior changes again.
-const OAI_ENDPOINT = process.env.PHILPAPERS_OAI_ENDPOINT || 'https://philpapers.org/oai.pl';
+// Override via SOPHOTRON_OAI_ENDPOINT if Cloudflare behavior changes again.
+const OAI_ENDPOINT = process.env.SOPHOTRON_OAI_ENDPOINT || 'https://philpapers.org/oai.pl';
 const MIN_REQUEST_INTERVAL_MS = 500; // 2 req/sec max
 // Resolve the data dir relative to the package (works regardless of cwd, e.g.
-// global/MCPB installs); override with PHILPAPERS_DATA_DIR.
+// global/MCPB installs); override with SOPHOTRON_DATA_DIR.
 const DATA_DIR =
-  process.env.PHILPAPERS_DATA_DIR ||
+  process.env.SOPHOTRON_DATA_DIR ||
   path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../data');
 const CACHE_FILE = path.join(DATA_DIR, 'philarchive-cache.json');
 

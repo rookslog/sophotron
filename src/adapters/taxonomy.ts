@@ -16,7 +16,7 @@ import * as path from 'path';
 import { fileURLToPath } from 'url';
 
 const DATA_DIR =
-  process.env.PHILPAPERS_DATA_DIR ||
+  process.env.SOPHOTRON_DATA_DIR ||
   path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../data');
 const TAXONOMY_FILE = path.join(DATA_DIR, 'categories.json');
 

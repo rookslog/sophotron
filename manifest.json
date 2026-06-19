@@ -1,15 +1,15 @@
 {
   "manifest_version": "0.2",
-  "name": "philosophy-papers-mcp",
-  "display_name": "Philosophy Papers",
+  "name": "sophotron",
+  "display_name": "Sophotron (Philosophy Papers)",
   "version": "0.3.0",
   "description": "Search and retrieve philosophy papers via Semantic Scholar + OpenAlex + Unpaywall, with a PhilArchive open-access cache.",
-  "long_description": "An MCP server for philosophy research. Semantic Scholar is the backbone (search, metadata, citations, references, SPECTER-based related papers). OpenAlex + Unpaywall provide Cloudflare-free open-access discovery and agent-fetchable PDFs. A local PhilArchive OAI-PMH cache adds philosophy-specific coverage and a best-effort PDF fallback. Runs fully keyless; an optional Semantic Scholar API key raises rate limits.",
+  "long_description": "Sophotron is an MCP server for philosophy research. Semantic Scholar is the backbone (search, metadata, citations, references, SPECTER-based related papers). OpenAlex + Unpaywall provide Cloudflare-free open-access discovery and agent-fetchable PDFs. A local PhilArchive OAI-PMH cache adds philosophy-specific coverage and a best-effort PDF fallback, and the PhilPapers taxonomy powers category browsing. Runs fully keyless; an optional Semantic Scholar API key raises rate limits.",
   "author": {
     "name": "Logan Rooks"
   },
   "license": "MIT",
-  "keywords": ["mcp", "philosophy", "papers", "research", "semantic-scholar", "openalex", "philarchive", "open-access"],
+  "keywords": ["sophotron", "mcp", "philosophy", "papers", "research", "semantic-scholar", "openalex", "philarchive", "open-access"],
   "server": {
     "type": "node",
     "entry_point": "dist/index.js",

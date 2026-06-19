@@ -4,7 +4,7 @@
  * A small, user-writable JSON file of saved papers with tags and notes. Unlike
  * the read-only PhilArchive harvest cache, this is *mutable user state*, so it
  * lives in a per-user location that stays writable after a global/MCPB install
- * (NOT the package-relative data dir). Override with PHILPAPERS_LIBRARY_PATH.
+ * (NOT the package-relative data dir). Override with SOPHOTRON_LIBRARY_PATH.
  *
  * Storage is intentionally JSON: single-user and modest size — even thousands of
  * saved papers is a tiny file — so a database would add a dependency for no gain
@@ -38,11 +38,10 @@ export interface Library {
   entries: LibraryEntry[];
 }
 
-/** Resolve the library file path (override via PHILPAPERS_LIBRARY_PATH). */
+/** Resolve the library file path (override via SOPHOTRON_LIBRARY_PATH). */
 export function resolveLibraryPath(): string {
   return (
-    process.env.PHILPAPERS_LIBRARY_PATH ||
-    path.join(os.homedir(), '.philosophy-papers-mcp', 'library.json')
+    process.env.SOPHOTRON_LIBRARY_PATH || path.join(os.homedir(), '.sophotron', 'library.json')
   );
 }
 

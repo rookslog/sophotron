@@ -4,16 +4,16 @@ This file orients an agent (or human) working on this repo over the long haul. R
 
 ## What this is
 
-An MCP server for philosophy-paper search/retrieval over four open sources — **Semantic Scholar** (backbone), **OpenAlex** + **Unpaywall** (open-access/PDF layer), and a cached **PhilArchive** OAI-PMH harvest. 10 MCP tools, TypeScript, `@modelcontextprotocol/sdk` + `zod`. Single-user, interactive research is the design target — not high-scale serving.
+**Sophotron** — an MCP server for philosophy-paper search/retrieval over four open sources — **Semantic Scholar** (backbone), **OpenAlex** + **Unpaywall** (open-access/PDF layer), and a cached **PhilArchive** OAI-PMH harvest. 17 MCP tools, TypeScript, `@modelcontextprotocol/sdk` + `zod`. Single-user, interactive research is the design target — not high-scale serving. (Name = *sopho-* "wisdom" + *-tron* "instrument"; **MCP is the current interface, not the identity** — the `adapters/`+`services/` core never imports MCP, so a CLI or other frontend can be added over it without a refactor. See D-013. "PhilPapers/PhilArchive" still names the *data source*, not the product.)
 
 ## Architecture (where things live)
 
-- `src/index.ts` — the MCP server: registers all 10 tools, wires adapters→services→tools. Start here to understand the surface.
+- `src/index.ts` — the MCP server frontend: registers all 17 tools, wires adapters→services→tools. Start here to understand the surface.
 - `src/adapters/*` — one module per external API (`semantic-scholar`, `openalex`, `unpaywall`, `philarchive`). Adapters own URL building, parsing, and per-source quirks. **They never throw to callers**: return `{error}` / `null` / `[]`.
 - `src/services/*` — cross-source logic: `crossref.ts` (S2↔PhilArchive fuzzy matching + caches) and `pdf-resolver.ts` (the OA fallback chain).
 - `src/utils/http.ts` — **shared `fetchWithRetry`** (bounded exponential backoff + jitter on 429/5xx, `Retry-After`-aware, per-attempt timeout). New network calls should use it.
 - `src/utils/fuzzy-match.ts` — title/author similarity for DOI-less cross-referencing.
-- `data/*.json` — JSON caches (PhilArchive records, S2↔PhilArchive map). Resolved via `PHILPAPERS_DATA_DIR` or package-relative.
+- `data/*.json` — JSON caches (PhilArchive records, S2↔PhilArchive map). Resolved via `SOPHOTRON_DATA_DIR` or package-relative.
 
 ## Conventions
 
@@ -50,7 +50,7 @@ This repo is set up for long-horizon, agent-managed development. Keep the trail 
 The single most important moving part (as of **2026-06-05**):
 
 - `philarchive.org` (OAI **and** `/archive/` PDFs) is **Cloudflare-403 to agents**. PhilArchive PDF URLs are best-effort, browser-only (`agentFetchable: false`).
-- `philpapers.org/oai.pl` is **open** and is the current harvest host (`PHILPAPERS_OAI_ENDPOINT`).
+- `philpapers.org/oai.pl` is **open** and is the current harvest host (`SOPHOTRON_OAI_ENDPOINT`).
 - The PhilPapers JSON API + the recovered `PHILPAPERS_*` keys are **dead** (Cloudflare).
 - Semantic Scholar **429s hard without a key**; OpenAlex/Unpaywall/CrossRef are open.
 

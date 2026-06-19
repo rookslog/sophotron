@@ -1,6 +1,8 @@
-# Philosophy Papers MCP Server
+# Sophotron
 
-An [MCP](https://modelcontextprotocol.io) server for searching and retrieving **philosophy papers**, built for AI research assistants that need to ground themselves in the actual philosophical literature rather than the shallow, mis-classified philosophy slice of general academic databases.
+> *sopho-* (σοφία, _wisdom_) + *-tron* (_instrument_) — a wisdom-instrument for philosophy research.
+
+**Sophotron** is a tool for searching and retrieving **philosophy papers**, built for AI research assistants that need to ground themselves in the actual philosophical literature rather than the shallow, mis-classified philosophy slice of general academic databases. It is exposed today as an [MCP](https://modelcontextprotocol.io) server; a CLI and other frontends can sit on the same interface-agnostic core.
 
 It combines four open sources, each doing what it does best:
 
@@ -42,7 +44,7 @@ SEMANTIC_SCHOLAR_API_KEY=
 # UNPAYWALL_EMAIL=you@example.com
 ```
 
-Advanced overrides (`PHILPAPERS_OAI_ENDPOINT`, `PHILPAPERS_DATA_DIR`) are documented in `.env.example`.
+Advanced overrides (`SOPHOTRON_OAI_ENDPOINT`, `SOPHOTRON_DATA_DIR`, `SOPHOTRON_LIBRARY_PATH`) are documented in `.env.example`.
 
 ## Use with an MCP client
 
@@ -51,9 +53,9 @@ Advanced overrides (`PHILPAPERS_OAI_ENDPOINT`, `PHILPAPERS_DATA_DIR`) are docume
 ```json
 {
   "mcpServers": {
-    "philosophy-papers": {
+    "sophotron": {
       "command": "node",
-      "args": ["/absolute/path/to/philpapers-mcp/dist/index.js"],
+      "args": ["/absolute/path/to/sophotron/dist/index.js"],
       "env": { "SEMANTIC_SCHOLAR_API_KEY": "optional" }
     }
   }
@@ -113,7 +115,7 @@ PhilArchive's OAI-PMH metadata omits DOIs, so papers are linked by **fuzzy title
 
 ```
 src/
-├── index.ts                  # MCP server (10 tools)
+├── index.ts                  # MCP server frontend (17 tools)
 ├── types.ts                  # shared types
 ├── adapters/
 │   ├── semantic-scholar.ts   # S2 Graph/Recommendations API

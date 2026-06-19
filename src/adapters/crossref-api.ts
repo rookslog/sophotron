@@ -15,7 +15,7 @@
 import { fetchWithRetry } from '../utils/http.js';
 
 const CROSSREF_BASE = 'https://api.crossref.org/works';
-const DEFAULT_EMAIL = 'philpapers-mcp@users.noreply.github.com';
+const DEFAULT_EMAIL = 'sophotron@users.noreply.github.com';
 
 export interface CrossRefWork {
   doi: string;
@@ -79,7 +79,7 @@ export async function getCrossRefWork(doi: string): Promise<CrossRefWork | null>
     const response = await fetchWithRetry(url.toString(), {
       headers: {
         Accept: 'application/json',
-        'User-Agent': `philosophy-papers-mcp (mailto:${getEmail()})`,
+        'User-Agent': `sophotron (mailto:${getEmail()})`,
       },
     });
 

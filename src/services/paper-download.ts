@@ -172,7 +172,7 @@ export async function fetchAndStorePdf(
     const response = await fetchWithRetry(pdfUrl, {
       headers: {
         // Some OA hosts gate on a UA / Accept; be polite and explicit.
-        'User-Agent': 'philpapers-mcp/0.3 (+https://github.com/loganrooks/philpapers-mcp)',
+        'User-Agent': 'sophotron/0.3 (+https://github.com/loganrooks/sophotron)',
         Accept: 'application/pdf,*/*',
       },
     });
