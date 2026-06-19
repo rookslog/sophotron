@@ -58,9 +58,34 @@ describe('Fuzzy Match Utility', () => {
       expect(normalizeTitle('')).toBe('');
     });
 
-    it('falls back for all-stopword titles instead of returning empty', () => {
-      // "Of the" would normalize to "" after stopword removal; the guard keeps it non-empty.
-      expect(normalizeTitle('Of the').length).toBeGreaterThan(0);
+    it('keeps all-stopword short titles non-empty (no destructive stripping)', () => {
+      // "Of the" is < 5 words, so stopwords are kept rather than stripped to "".
+      expect(normalizeTitle('Of the')).toBe('of the');
+    });
+
+    it('does NOT strip stopwords from short (<5-word) titles', () => {
+      expect(normalizeTitle('On Happiness')).toBe('on happiness');
+      expect(normalizeTitle('Knowledge in Action')).toBe('knowledge in action');
+      // ...so distinct short titles no longer collide the way in-place stripping made them:
+      expect(normalizeTitle('Knowledge in Action')).not.toBe(
+        normalizeTitle('Knowledge and Action'),
+      );
+    });
+
+    it('strips stopwords from long (>=5-word) titles, single-spaced (no double-space artifact)', () => {
+      const result = normalizeTitle('The Problem of the External World');
+      expect(result).toBe('problem external world');
+      expect(result).not.toMatch(/ {2,}/); // the old impl left "problem  external  world"
+    });
+
+    it('falls back to the whole title if every word is a stopword (>=5 words)', () => {
+      expect(normalizeTitle('the of and or in')).toBe('the of and or in');
+    });
+
+    it('preserves recall: short titles still match their stopword variants via titleSimilarity', () => {
+      // "on happiness" and "happiness" no longer normalize identically, but the
+      // substring path in titleSimilarity keeps them a strong match.
+      expect(titleSimilarity('On Happiness', 'Happiness')).toBeGreaterThan(0.7);
     });
   });
 

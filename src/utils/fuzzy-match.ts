@@ -25,31 +25,41 @@ export interface MatchResult {
 const HIGH_CONFIDENCE_THRESHOLD = 0.85;
 const MEDIUM_CONFIDENCE_THRESHOLD = 0.7;
 
+// Function words stripped from *long* titles to normalize noise ("the", "of", …).
+// Deliberately NOT applied to short titles — see normalizeTitle.
+const STOPWORDS = new Set(['a', 'an', 'the', 'of', 'and', 'or', 'in', 'on', 'for', 'to', 'with']);
+
+// Minimum word count for stopword removal to apply. Below it, stripping does more
+// harm than good: it collapses distinct short titles together ("knowledge in action"
+// vs "knowledge and action" → "knowledge action") and removes signal where every word
+// counts. On the live cache this affects ~1.6k short titles and un-merges 3 genuine
+// false-matches; 0 titles actually normalized to empty (see DIAGNOSIS.md).
+const MIN_WORDS_FOR_STOPWORD_REMOVAL = 5;
+
 /**
- * Normalize title for comparison
- * - Lowercase
- * - Remove punctuation
- * - Normalize whitespace
- * - Remove common articles
+ * Normalize a title for comparison: lowercase, strip punctuation, collapse to
+ * single-spaced words, and — only for titles of {@link MIN_WORDS_FOR_STOPWORD_REMOVAL}
+ * words or more — drop stopwords. Short titles are kept whole; `titleSimilarity`'s
+ * substring/fuzzy logic still bridges e.g. "on happiness" ↔ "happiness".
+ *
+ * Stopwords are removed token-wise (then re-joined), not by an in-place regex: the
+ * prior implementation collapsed whitespace *before* deleting stopwords, leaving a
+ * double-space artifact in ~77% of cached titles (so two records of the same paper
+ * could normalize to different spacing and fail to match).
  */
 export function normalizeTitle(title: string): string {
-  const normalized = title
+  const words = title
     .toLowerCase()
-    .replace(/[^\w\s]/g, ' ') // Remove punctuation
-    .replace(/\s+/g, ' ') // Normalize whitespace
-    .replace(/\b(a|an|the|of|and|or|in|on|for|to|with)\b/g, '') // Remove articles
-    .trim();
+    .replace(/[^\w\s]/g, ' ') // punctuation → space
+    .split(/\s+/)
+    .filter(Boolean); // drop empties from leading/trailing space or runs
 
-  if (normalized.length > 0) return normalized;
+  // Short titles: every word carries signal — keep them all.
+  if (words.length < MIN_WORDS_FOR_STOPWORD_REMOVAL) return words.join(' ');
 
-  // Guard: a title made entirely of stopwords (e.g. "Of the") would normalize to
-  // empty and produce phantom non-matches. Fall back to the punctuation-stripped
-  // form so short titles still cross-reference.
-  return title
-    .toLowerCase()
-    .replace(/[^\w\s]/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
+  // Long titles: drop stopwords, but never collapse to empty (fall back to the whole title).
+  const stripped = words.filter((w) => !STOPWORDS.has(w));
+  return (stripped.length > 0 ? stripped : words).join(' ');
 }
 
 /**
