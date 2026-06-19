@@ -59,7 +59,6 @@ export interface UnifiedPaper {
     url?: string;
     openAccessPdfUrl?: string;
     doi?: string;
-    tldr?: string;
   };
 
   // PhilArchive-specific
@@ -220,7 +219,6 @@ export function enrichWithPhilArchive(s2Paper: SemanticScholarPaper): UnifiedPap
       url: s2Paper.url,
       openAccessPdfUrl: s2Paper.openAccessPdfUrl,
       doi: s2Paper.doi,
-      tldr: s2Paper.tldr,
     },
   };
 

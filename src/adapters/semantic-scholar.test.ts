@@ -45,7 +45,6 @@ describe('semantic-scholar.ts', () => {
               citationCount: 5000,
               influentialCitationCount: 500,
               url: 'https://www.semanticscholar.org/paper/abc123',
-              tldr: { text: 'A framework for belief revision.' },
               fieldsOfStudy: ['Philosophy', 'Computer Science'],
               openAccessPdf: { url: 'https://example.com/paper.pdf' },
               externalIds: { DOI: '10.2307/2026726' },
@@ -62,7 +61,6 @@ describe('semantic-scholar.ts', () => {
       expect(result.papers[0].title).toBe('On the Logic of Theory Change');
       expect(result.papers[0].authors).toContain('Carlos Alchourrón');
       expect(result.papers[0].citationCount).toBe(5000);
-      expect(result.papers[0].tldr).toBe('A framework for belief revision.');
       expect(result.papers[0].doi).toBe('10.2307/2026726');
       expect(result.total).toBe(100);
     });
@@ -191,7 +189,6 @@ describe('semantic-scholar.ts', () => {
           referenceCount: 50,
           fieldsOfStudy: ['Philosophy', 'Computer Science'],
           url: 'https://www.semanticscholar.org/paper/abc123',
-          tldr: { text: 'Paper summary' },
           openAccessPdf: { url: 'https://example.com/paper.pdf' },
           externalIds: { DOI: '10.1234/test' },
         }),
@@ -204,7 +201,6 @@ describe('semantic-scholar.ts', () => {
       expect(paper?.citationCount).toBe(100);
       expect(paper?.influentialCitationCount).toBe(10);
       expect(paper?.fieldsOfStudy).toContain('Philosophy');
-      expect(paper?.tldr).toBe('Paper summary');
       expect(paper?.doi).toBe('10.1234/test');
     });
 

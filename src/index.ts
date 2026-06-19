@@ -270,7 +270,6 @@ server.registerTool(
         influentialCitationCount: enriched.s2?.influentialCitationCount,
         fieldsOfStudy: enriched.s2?.fieldsOfStudy,
         doi: enriched.s2?.doi,
-        tldr: enriched.s2?.tldr,
         pdfUrl: enriched.pdfUrl,
         pdfSource: enriched.pdfSource,
         url: enriched.s2?.url,

@@ -17,7 +17,6 @@ export interface SemanticScholarPaper {
   abstract?: string;
   citationCount?: number;
   influentialCitationCount?: number;
-  tldr?: string;
   fieldsOfStudy?: string[];
   url?: string;
   openAccessPdfUrl?: string;
@@ -55,7 +54,6 @@ const SEARCH_FIELDS = [
   'abstract',
   'citationCount',
   'influentialCitationCount',
-  'tldr',
   'fieldsOfStudy',
   'url',
   'openAccessPdf',
@@ -72,7 +70,6 @@ const PAPER_FIELDS = [
   'citationCount',
   'influentialCitationCount',
   'referenceCount',
-  'tldr',
   'fieldsOfStudy',
   'url',
   'openAccessPdf',
@@ -165,7 +162,6 @@ function parsePaper(data: Record<string, unknown>): SemanticScholarPaper {
     ? data.authors.map((a: { name?: string }) => a.name || 'Unknown')
     : [];
 
-  const tldr = data.tldr as { text?: string } | undefined;
   const openAccessPdf = data.openAccessPdf as { url?: string } | undefined;
   const externalIds = data.externalIds as { DOI?: string } | undefined;
 
@@ -178,7 +174,6 @@ function parsePaper(data: Record<string, unknown>): SemanticScholarPaper {
     citationCount: typeof data.citationCount === 'number' ? data.citationCount : undefined,
     influentialCitationCount:
       typeof data.influentialCitationCount === 'number' ? data.influentialCitationCount : undefined,
-    tldr: tldr?.text,
     fieldsOfStudy: Array.isArray(data.fieldsOfStudy) ? data.fieldsOfStudy : undefined,
     url: typeof data.url === 'string' ? data.url : undefined,
     openAccessPdfUrl: openAccessPdf?.url,

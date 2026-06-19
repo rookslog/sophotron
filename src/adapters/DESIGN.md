@@ -24,7 +24,6 @@ interface SemanticScholarPaper {
   abstract?: string;
   citationCount?: number;
   influentialCitationCount?: number;
-  tldr?: string;                     // AI-generated summary
   fieldsOfStudy?: string[];
   url?: string;
   openAccessPdfUrl?: string;
@@ -60,7 +59,7 @@ Search for papers by keyword.
 ```
 GET https://api.semanticscholar.org/graph/v1/paper/search
   ?query={query}
-  &fields=paperId,title,authors,year,abstract,citationCount,influentialCitationCount,tldr,fieldsOfStudy,url,openAccessPdf,externalIds
+  &fields=paperId,title,authors,year,abstract,citationCount,influentialCitationCount,fieldsOfStudy,url,openAccessPdf,externalIds
   &fieldsOfStudy={fieldsOfStudy}
   &year={yearFrom}-{yearTo}
   &minCitationCount={minCitationCount}
@@ -79,7 +78,7 @@ Get details for a single paper.
 **API Call**:
 ```
 GET https://api.semanticscholar.org/graph/v1/paper/{paperId}
-  ?fields=paperId,title,authors,year,abstract,citationCount,influentialCitationCount,referenceCount,tldr,fieldsOfStudy,url,openAccessPdf,externalIds
+  ?fields=paperId,title,authors,year,abstract,citationCount,influentialCitationCount,referenceCount,fieldsOfStudy,url,openAccessPdf,externalIds
 ```
 
 ### getRelatedPapers(paperId: string, limit?: number): Promise<SemanticScholarPaper[]>
