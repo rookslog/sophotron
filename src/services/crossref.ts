@@ -275,6 +275,24 @@ export function getPhilArchiveById(id: string): PhilArchiveRecord | null {
 }
 
 /**
+ * Heuristic: does `id` look like a PhilArchive handle, so a local-cache lookup
+ * via {@link getPhilArchiveById} is worth attempting?
+ *
+ * PhilArchive handles are 3–8-character codes (e.g. `VAROAT`), optionally with a
+ * `-<n>` disambiguation suffix when author-codes collide (e.g. `VERTRO-29`). The
+ * suffixed form pushes past 8 chars, so a plain `{3,8}` length cap silently drops
+ * every such id — 170 of 14,474 cached records (1.2%), incl. `VERTRO-29` /
+ * `DEGTRO-13` — leaving blank title/authors. The second alternative admits the
+ * suffixed form with no length ceiling (robust to `-1000`); the first preserves
+ * every id the original cap accepted (incl. legacy oddities like `-6437`, `XU-2`)
+ * so widening regresses nothing. DOI/arXiv shapes are excluded for free because
+ * `.` and `/` fall outside the character classes. See philpapers-mcp#9 (Codex P2).
+ */
+export function looksLikePhilArchiveCode(id: string): boolean {
+  return /^([A-Z0-9-]{3,8}|[A-Z0-9]{3,8}-\d+)$/i.test(id);
+}
+
+/**
  * Search PhilArchive directly (for papers not in S2)
  */
 export function searchPhilArchive(query: string, limit: number = 10): PhilArchiveRecord[] {

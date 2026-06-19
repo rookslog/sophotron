@@ -36,6 +36,7 @@ import {
   enrichWithPhilArchive,
   enrichPapers,
   getPhilArchiveById,
+  looksLikePhilArchiveCode,
   searchPhilArchive,
   getCacheStatistics,
 } from './services/crossref.js';
@@ -195,8 +196,8 @@ server.registerTool(
     },
   },
   async ({ paper_id }) => {
-    // Check if it's a PhilArchive ID (5-8 letter uppercase code)
-    if (/^[A-Z0-9-]{3,8}$/i.test(paper_id) && !paper_id.includes('.') && !paper_id.includes('/')) {
+    // Check if it looks like a PhilArchive handle (e.g. VAROAT, VERTRO-29)
+    if (looksLikePhilArchiveCode(paper_id)) {
       const paRecord = getPhilArchiveById(paper_id.toUpperCase());
       if (paRecord) {
         const output = {
@@ -403,7 +404,7 @@ server.registerTool(
   },
   async ({ paper_id }) => {
     // Check PhilArchive first if it looks like a PhilArchive ID
-    if (/^[A-Z0-9-]{3,8}$/i.test(paper_id) && !paper_id.includes('.')) {
+    if (looksLikePhilArchiveCode(paper_id)) {
       const paRecord = getPhilArchiveById(paper_id.toUpperCase());
       if (paRecord) {
         return {
@@ -835,11 +836,7 @@ server.registerTool(
           entry.year = cr.year;
           entry.url = cr.url;
         }
-      } else if (
-        /^[A-Z0-9-]{3,8}$/i.test(paper_id) &&
-        !paper_id.includes('.') &&
-        !paper_id.includes('/')
-      ) {
+      } else if (looksLikePhilArchiveCode(paper_id)) {
         // A PhilArchive code (an advertised input type) S2 didn't resolve —
         // populate metadata from the local harvest cache so library_list shows
         // real title/authors instead of blanks (mirrors get_paper).
@@ -1033,7 +1030,11 @@ server.registerTool(
     let seeds: string[];
     let basis: Record<string, unknown>;
     if (paper_ids && paper_ids.length > 0) {
-      seeds = paper_ids;
+      // Normalize ad-hoc seeds (bare arXiv id / DOI URL) to S2's canonical id
+      // form, exactly as library_add does — otherwise S2 recommendations return
+      // nothing for e.g. `1706.03762` (it needs `ARXIV:1706.03762`). S2 hashes
+      // and PhilArchive codes pass through unchanged. (philpapers-mcp#9, Codex P2)
+      seeds = paper_ids.map((id) => toS2PaperId(id));
       basis = { source: 'paper_ids', seedCount: seeds.length };
     } else {
       const entries = listEntries(lib, tag);

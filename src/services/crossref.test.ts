@@ -61,6 +61,7 @@ import {
   enrichWithPhilArchive,
   enrichPapers,
   getPhilArchiveById,
+  looksLikePhilArchiveCode,
   searchPhilArchive,
   getCacheStatistics,
   type UnifiedPaper,
@@ -186,6 +187,40 @@ describe('Cross-Reference Service', () => {
       const record = getPhilArchiveById('NOTFOUND');
 
       expect(record).toBeNull();
+    });
+  });
+
+  describe('looksLikePhilArchiveCode', () => {
+    it('accepts plain 3–8-char handles', () => {
+      for (const id of ['VAROAT', 'NAGWII', 'ABC', 'VERTRO', 'PRELIM']) {
+        expect(looksLikePhilArchiveCode(id)).toBe(true);
+      }
+    });
+
+    it('accepts the -<n> disambiguation suffix that pushes past 8 chars (the #9 bug)', () => {
+      // 170 cached records carry this form; the old {3,8} cap silently dropped them.
+      for (const id of ['VERTRO-29', 'DEGTRO-13', 'WILTMO-18', 'VERTRO-1000']) {
+        expect(looksLikePhilArchiveCode(id)).toBe(true);
+      }
+    });
+
+    it('still accepts every id the original {3,8} cap accepted (no regression)', () => {
+      // Legacy oddities present in the live cache.
+      for (const id of ['-6437', '-21950', 'XU-2']) {
+        expect(looksLikePhilArchiveCode(id)).toBe(true);
+      }
+    });
+
+    it('rejects DOI and arXiv shapes (they carry . or /)', () => {
+      for (const id of ['10.1234/abc', '1706.03762', 'hep-th/9901001', 'math.GT/0309136']) {
+        expect(looksLikePhilArchiveCode(id)).toBe(false);
+      }
+    });
+
+    it('rejects 2-char codes and S2 hashes', () => {
+      expect(looksLikePhilArchiveCode('ON')).toBe(false);
+      expect(looksLikePhilArchiveCode('SR')).toBe(false);
+      expect(looksLikePhilArchiveCode('649def34f8be52c8b66281af98ae884c09aef38b')).toBe(false);
     });
   });
 
