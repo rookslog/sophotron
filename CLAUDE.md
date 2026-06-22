@@ -62,7 +62,7 @@ See `DIAGNOSIS.md` "Known issues" and `INTENT.md` §6 (open questions). High-val
 
 - Concurrency-safe (serialized) rate limiter in `philarchive.ts` (atomic cache writes already done, D-006).
 - Spam/deleted-record filtering for the broader `philpapers.org/oai.pl` harvest feed; re-harvest/relabel the cache for provenance.
-- Drop `tldr` from outputs (null for philosophy). Storage stays JSON — SQLite deferred with a measurable revisit trigger (D-008).
+- Storage stays JSON — SQLite deferred with a measurable revisit trigger (D-008). (`tldr` drop: **done**, #14.)
 
 ## Working with multi-agent workflows
 
