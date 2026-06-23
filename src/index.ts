@@ -1032,7 +1032,7 @@ server.registerTool(
       // Normalize ad-hoc seeds (bare arXiv id / DOI URL) to S2's canonical id
       // form, exactly as library_add does — otherwise S2 recommendations return
       // nothing for e.g. `1706.03762` (it needs `ARXIV:1706.03762`). S2 hashes
-      // and PhilArchive codes pass through unchanged. (philpapers-mcp#9, Codex P2)
+      // and PhilArchive codes pass through unchanged. (sophotron#9, Codex P2)
       seeds = paper_ids.map((id) => toS2PaperId(id));
       basis = { source: 'paper_ids', seedCount: seeds.length };
     } else {

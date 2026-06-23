@@ -1,6 +1,6 @@
 # CLAUDE.md — Project Guide for Agents
 
-This file orients an agent (or human) working on this repo over the long haul. Read it first, then `DIAGNOSIS.md` (current state) and `INTENT.md` (why things are the way they are).
+This file orients an agent (or human) working on this repo: what it is, where things live, the conventions, and how to verify a change.
 
 ## What this is
 
@@ -20,7 +20,7 @@ This file orients an agent (or human) working on this repo over the long haul. R
 - **TypeScript, ESM, `.js` import specifiers** (NodeNext): import sibling modules as `'./foo.js'` even though the source is `.ts`.
 - **Strict mode.** Keep `npm run typecheck` clean (it checks *everything*, including tests).
 - **Adapters degrade gracefully** — catch network/parse errors, log to `stderr` (never stdout — stdout is the MCP transport), return an empty/typed result.
-- **Match the surrounding style**: small focused functions, JSDoc headers citing the relevant `_recovered/research-docs/RES-*` doc where one motivated the code.
+- **Match the surrounding style**: small focused functions; JSDoc headers cite the research/design note that motivated the code where one exists.
 - **Every new module gets a `*.test.ts`** with mocked `global.fetch`. Network-dependent assertions go in the integration suite (gated by `SKIP_INTEGRATION`/`CI`).
 
 ## Build / test / verify (the verification spine)
@@ -35,16 +35,6 @@ npm run smoke        # MCP stdio smoke test — handshake + tools/list + live ca
 
 A change isn't done until **`npm run format:check` + build + typecheck + `SKIP_INTEGRATION=true npm test` + `npm run smoke` all pass.** `format:check` is listed first because CI gates on it too: code that builds/typechecks/tests/smokes clean will still fail CI on a Prettier diff — run `npm run format` before pushing. The smoke test (`scripts/smoke-test.mjs`) is the closest thing to "does the server actually work for a client" and runs in CI.
 
-## The ledger discipline (auditable, append-only)
-
-This repo is set up for long-horizon, agent-managed development. Keep the trail honest:
-
-- **`DECISIONS.md`** — one ADR per non-trivial decision (Context / Decision / Consequences / Status), newest on top, IDs `D-NNN`. Add an entry *before or as* you make the decision, not after.
-- **`ACTIVITY-LOG.md`** — one line per meaningful step, newest at bottom. Convert relative dates to absolute.
-- **Tasks** — use the task tool for multi-step work; keep statuses current.
-- **`_recovered/`** — the research/design trail (read-only history). Don't edit; cite it.
-- Reference code as `path:line`. Don't commit secrets — `.env` is gitignored; never echo a key into the transcript or a commit.
-
 ## Live-access reality (re-verify periodically — it moves)
 
 The single most important moving part (as of **2026-06-05**):
@@ -54,15 +44,11 @@ The single most important moving part (as of **2026-06-05**):
 - The PhilPapers JSON API + the recovered `PHILPAPERS_*` keys are **dead** (Cloudflare).
 - Semantic Scholar **429s hard without a key**; OpenAlex/Unpaywall/CrossRef are open.
 
-Which host is open vs blocked has **flipped before** (philarchive was open in Jan 2026). If something 403s, re-run the probes in `DIAGNOSIS.md` before assuming the code is broken.
+Which host is open vs blocked has **flipped before** (philarchive was open in Jan 2026). If something 403s, re-run the access preflight (`npm run check-key`) before assuming the code is broken.
 
 ## Known issues / good first tasks
 
-See `DIAGNOSIS.md` "Known issues" and `INTENT.md` §6 (open questions). High-value, well-scoped:
+High-value, well-scoped:
 
 - Spam/deleted-record filtering for the broader `philpapers.org/oai.pl` harvest feed; re-harvest/relabel the cache for provenance.
-- Storage stays JSON — SQLite deferred with a measurable revisit trigger (D-008). (`tldr` drop: **done**, #14.)
-
-## Working with multi-agent workflows
-
-The intent reconstruction in this repo was produced by a fan-out workflow over the 27-doc research trail. For broad read/research/audit tasks, prefer that pattern (parallel readers → synthesis) over serial reading. Keep findings in the ledger, not just in chat.
+- Storage stays JSON — SQLite deferred with a measurable revisit trigger (D-008).

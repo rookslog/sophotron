@@ -19,7 +19,7 @@ All notable changes to this project are documented here. Format follows
 
 ## [0.3.0] — 2026-06-05
 
-Revival + open-access expansion. See `DIAGNOSIS.md`, `INTENT.md`, and `DECISIONS.md`.
+Revival + open-access expansion.
 
 ### Added
 - **OpenAlex** adapter and `search_openalex` tool — Cloudflare-free open-access discovery (11 tools total).
@@ -32,7 +32,7 @@ Revival + open-access expansion. See `DIAGNOSIS.md`, `INTENT.md`, and `DECISIONS
 - Shared `utils/http.ts` with bounded retry + exponential backoff (jitter, `Retry-After`-aware, per-attempt timeout); wired into the Semantic Scholar adapter.
 - `scripts/smoke-test.mjs` (MCP stdio smoke test) and `scripts/check-key.mjs` (key/sources preflight); `npm run smoke`, `npm run check-key`.
 - Release/dev tooling: CI (Node 18/20/22), MCPB `manifest.json`, MIT `LICENSE`, Prettier, EditorConfig, Dependabot, this changelog.
-- Project ledger and guides: `DECISIONS.md`, `ACTIVITY-LOG.md`, `CLAUDE.md`, `DIAGNOSIS.md`, `INTENT.md`, `STATUS.md`.
+- Project ledger, ADRs, and a contributor guide (`CLAUDE.md`).
 
 ### Changed
 - **OAI-PMH harvest host** repointed from `philarchive.org/oai.pl` (now Cloudflare-403) to `philpapers.org/oai.pl`; override via `PHILPAPERS_OAI_ENDPOINT`.

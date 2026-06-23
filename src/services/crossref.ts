@@ -284,7 +284,7 @@ export function getPhilArchiveById(id: string): PhilArchiveRecord | null {
  * suffixed form with no length ceiling (robust to `-1000`); the first preserves
  * every id the original cap accepted (incl. legacy oddities like `-6437`, `XU-2`)
  * so widening regresses nothing. DOI/arXiv shapes are excluded for free because
- * `.` and `/` fall outside the character classes. See philpapers-mcp#9 (Codex P2).
+ * `.` and `/` fall outside the character classes. See sophotron#9 (Codex P2).
  */
 export function looksLikePhilArchiveCode(id: string): boolean {
   return /^([A-Z0-9-]{3,8}|[A-Z0-9]{3,8}-\d+)$/i.test(id);

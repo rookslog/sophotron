@@ -18,6 +18,10 @@ data/taxonomy.json
 # OS
 .DS_Store
 
+# Python tooling cruft (e.g. tools/ helper scripts compile to bytecode)
+__pycache__/
+*.pyc
+
 # Revival housekeeping
 _staging/
 coverage/

@@ -17,7 +17,7 @@ It combines four open sources, each doing what it does best:
 
 **Runs fully keyless.** An optional Semantic Scholar API key raises rate limits; optional contact emails opt into the OpenAlex/Unpaywall "polite pool." No source requires registration.
 
-> **Why four sources?** Philosophy is under-served by general infrastructure: low open-access (~15%) and DOI-assignment (~60%) rates, canonical works predating DOIs, and systematic mis-classification (Rawls's *A Theory of Justice* tagged "Sociology" in Semantic Scholar; Heidegger's *Being and Time* with a null field). And as of 2026, the PhilPapers/PhilArchive **web** APIs sit behind Cloudflare bot-protection — so OpenAlex + Unpaywall supply the open-access PDFs an automated client can actually fetch, while a cached PhilArchive harvest adds philosophy-specific coverage. See [`INTENT.md`](INTENT.md) and [`DIAGNOSIS.md`](DIAGNOSIS.md) for the full story.
+> **Why four sources?** Philosophy is under-served by general infrastructure: low open-access (~15%) and DOI-assignment (~60%) rates, canonical works predating DOIs, and systematic mis-classification (Rawls's *A Theory of Justice* tagged "Sociology" in Semantic Scholar; Heidegger's *Being and Time* with a null field). And as of 2026, the PhilPapers/PhilArchive **web** APIs sit behind Cloudflare bot-protection — so OpenAlex + Unpaywall supply the open-access PDFs an automated client can actually fetch, while a cached PhilArchive harvest adds philosophy-specific coverage.
 
 ## Install
 
@@ -142,7 +142,7 @@ npm test            # vitest (set SKIP_INTEGRATION=true to skip live tests)
 npm run smoke       # MCP stdio smoke test
 ```
 
-The project keeps an auditable ledger: [`DECISIONS.md`](DECISIONS.md) (ADRs), [`ACTIVITY-LOG.md`](ACTIVITY-LOG.md), and contributor guide [`CLAUDE.md`](CLAUDE.md). Tests are the verification spine — every adapter has unit tests with mocked `fetch`, plus a network-gated integration suite.
+The contributor guide is [`CLAUDE.md`](CLAUDE.md). Tests are the verification spine — every adapter has unit tests with mocked `fetch`, plus a network-gated integration suite.
 
 ## License
 
