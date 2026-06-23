@@ -97,6 +97,33 @@ describe('PhilArchive Adapter', () => {
     global.fetch = originalFetch;
   });
 
+  describe('rate limiting', () => {
+    it('serializes concurrent OAI requests through one shared limiter', async () => {
+      let inFlight = 0;
+      let maxInFlight = 0;
+      global.fetch = vi.fn().mockImplementation(async () => {
+        inFlight++;
+        maxInFlight = Math.max(maxInFlight, inFlight);
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        inFlight--;
+        return { ok: true, text: () => Promise.resolve(SAMPLE_LIST_RECORDS_XML) };
+      });
+
+      // Fire a harvest + another harvest + a GetRecord concurrently. The shared
+      // limiter must keep them from overlapping. The old per-module
+      // `lastRequestTime` check raced and let all three fetches burst at once
+      // (maxInFlight > 1), so this asserts the concurrency-safety fix.
+      await Promise.all([
+        harvestPhilArchive({}),
+        harvestPhilArchive({ resumptionToken: 'tok' }),
+        getPhilArchiveRecord('NAGWII'),
+      ]);
+
+      expect(global.fetch).toHaveBeenCalledTimes(3);
+      expect(maxInFlight).toBe(1);
+    });
+  });
+
   describe('harvestPhilArchive', () => {
     it('should parse records from OAI-PMH response', async () => {
       global.fetch = vi.fn().mockResolvedValueOnce({

@@ -60,7 +60,6 @@ Which host is open vs blocked has **flipped before** (philarchive was open in Ja
 
 See `DIAGNOSIS.md` "Known issues" and `INTENT.md` §6 (open questions). High-value, well-scoped:
 
-- Concurrency-safe (serialized) rate limiter in `philarchive.ts` (atomic cache writes already done, D-006).
 - Spam/deleted-record filtering for the broader `philpapers.org/oai.pl` harvest feed; re-harvest/relabel the cache for provenance.
 - Storage stays JSON — SQLite deferred with a measurable revisit trigger (D-008). (`tldr` drop: **done**, #14.)
 

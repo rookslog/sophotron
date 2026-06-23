@@ -12,6 +12,7 @@ import { XMLParser } from 'fast-xml-parser';
 import * as fs from 'fs';
 import * as path from 'path';
 import { fileURLToPath } from 'url';
+import { createRateLimiter } from '../utils/rate-limit.js';
 
 // Types
 export interface PhilArchiveRecord {
@@ -55,17 +56,26 @@ const DATA_DIR =
   path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../data');
 const CACHE_FILE = path.join(DATA_DIR, 'philarchive-cache.json');
 
-let lastRequestTime = 0;
-
-/** Rate limiting: wait if needed before making request */
-async function rateLimit(): Promise<void> {
-  const now = Date.now();
-  const elapsed = now - lastRequestTime;
-  if (elapsed < MIN_REQUEST_INTERVAL_MS) {
-    await new Promise((resolve) => setTimeout(resolve, MIN_REQUEST_INTERVAL_MS - elapsed));
+/**
+ * Self-throttle to honor PhilPapers' OAI-PMH rate limit (~2 req/sec). A single
+ * limiter shared by EVERY OAI call below serializes requests and spaces their
+ * starts >= MIN_REQUEST_INTERVAL_MS apart — proactive AND concurrency-safe,
+ * unlike a bare `lastRequestTime` check, which races when callers overlap (e.g.
+ * a harvest and a GetRecord in the same `Promise.all`) and lets both burst past
+ * the quota. Override/tune (or set 0 to disable) with PHILARCHIVE_MIN_INTERVAL_MS;
+ * auto-disabled under the unit-test runner.
+ */
+function philArchiveMinIntervalMs(): number {
+  const override = process.env.PHILARCHIVE_MIN_INTERVAL_MS;
+  if (override !== undefined) {
+    const n = Number(override);
+    if (Number.isFinite(n) && n >= 0) return n;
   }
-  lastRequestTime = Date.now();
+  if (process.env.VITEST) return 0;
+  return MIN_REQUEST_INTERVAL_MS;
 }
+
+const philLimiter = createRateLimiter(philArchiveMinIntervalMs);
 
 /** Parse OAI identifier to extract record ID */
 function parseOaiIdentifier(identifier: string): string {
@@ -225,8 +235,6 @@ export async function harvestPhilArchive(options: {
   from?: string; // ISO date string for incremental harvest
   resumptionToken?: string;
 }): Promise<HarvestResult> {
-  await rateLimit();
-
   try {
     const url = new URL(OAI_ENDPOINT);
 
@@ -241,12 +249,14 @@ export async function harvestPhilArchive(options: {
       }
     }
 
-    const response = await fetch(url.toString(), {
-      headers: {
-        'User-Agent': 'PhilPapers-MCP-Server/0.1.0 (personal research tool)',
-        Accept: 'application/xml',
-      },
-    });
+    const response = await philLimiter.schedule(() =>
+      fetch(url.toString(), {
+        headers: {
+          'User-Agent': 'PhilPapers-MCP-Server/0.1.0 (personal research tool)',
+          Accept: 'application/xml',
+        },
+      }),
+    );
 
     if (!response.ok) {
       return {
@@ -268,20 +278,20 @@ export async function harvestPhilArchive(options: {
  * Get a single record by ID
  */
 export async function getPhilArchiveRecord(id: string): Promise<PhilArchiveRecord | null> {
-  await rateLimit();
-
   try {
     const url = new URL(OAI_ENDPOINT);
     url.searchParams.set('verb', 'GetRecord');
     url.searchParams.set('identifier', `oai:philarchive.org/rec/${id}`);
     url.searchParams.set('metadataPrefix', 'oai_dc');
 
-    const response = await fetch(url.toString(), {
-      headers: {
-        'User-Agent': 'PhilPapers-MCP-Server/0.1.0 (personal research tool)',
-        Accept: 'application/xml',
-      },
-    });
+    const response = await philLimiter.schedule(() =>
+      fetch(url.toString(), {
+        headers: {
+          'User-Agent': 'PhilPapers-MCP-Server/0.1.0 (personal research tool)',
+          Accept: 'application/xml',
+        },
+      }),
+    );
 
     if (!response.ok) {
       if (response.status === 404) return null;
@@ -470,13 +480,14 @@ export async function getPdfDownloadUrl(id: string): Promise<string | null> {
 
   // Optionally verify the URL exists
   try {
-    await rateLimit();
-    const response = await fetch(url, {
-      method: 'HEAD',
-      headers: {
-        'User-Agent': 'PhilPapers-MCP-Server/0.1.0 (personal research tool)',
-      },
-    });
+    const response = await philLimiter.schedule(() =>
+      fetch(url, {
+        method: 'HEAD',
+        headers: {
+          'User-Agent': 'PhilPapers-MCP-Server/0.1.0 (personal research tool)',
+        },
+      }),
+    );
 
     if (response.ok || response.status === 302 || response.status === 301) {
       return url;
