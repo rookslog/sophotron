@@ -10,12 +10,14 @@ All notable changes to this project are documented here. Format follows
 - **`download_paper` / `read_paper`** — resolve an open-access PDF, extract its text, and store it as markdown (arxiv-mcp-server-compatible path; `ARXIV_MCP_STORAGE_PATH`), then read it back paginated. PhilArchive PDFs stay browser-only. (D-010)
 - **`library_add` / `library_remove` / `library_list`** — a personal paper library (JSON-on-disk) with tags and notes. (D-011)
 - **`recommend`** — "more like these" recommendations seeded by your library, via Semantic Scholar's hosted Recommendations API (SPECTER2; no local embeddings / Datasets download). (D-011)
-- Server now exposes **17 tools** (was 11).
+- **Taxonomy→papers bridge — `category_papers` + a `category_id` lens** on `search_papers` / `get_related`. Each PhilPapers category is treated as an inferred SPECTER2 region; the lens reranks results by proximity to that region (membership-neutral nearer/farther/unplaceable tiers, relative rank/percentile, `placement: "inferred"`, honest `distinct`/`low` confidence). A semantic lens over an inferred mapping, not a classification claim. (D-016 / D-017)
+- Server now exposes **18 tools** (was 11).
 
 ### Changed
 - **Renamed the package/product to `sophotron`** (was `philosophy-papers-mcp`). The MCP server is now the `sophotron-mcp` bin; product-config env vars are `SOPHOTRON_*` (was `PHILPAPERS_*`); the library lives at `~/.sophotron/`. PhilPapers/PhilArchive *data-source* references (adapter, tools, taxonomy, harvest URL, keywords) are unchanged. (D-013)
 - **Minimum Node bumped to `>=22`** (was `>=18`); drops EOL Node 18 and maintenance Node 20, aligns with active LTS 22 / current 24. CI matrix is now `22, 24`. (D-009)
 - **Semantic Scholar calls self-throttle** to S2's 1 req/s cumulative cap via a shared serial rate limiter (`SEMANTIC_SCHOLAR_MIN_INTERVAL_MS`, default 1100), with retry backoff floored at the same interval. (D-012)
+- **Upstream-failure honesty:** a transient upstream failure (429/5xx/network/parse) is kept distinguishable from a genuine negative — and vice-versa. Adapters signal the failure (an `error` channel, or an absent-vs-`null` map key) and handlers surface it (`unavailable` / retry `hint`), so a rate-limit is no longer reported as an empty/zero result; a permanent 4xx stays a real "none". (D-017)
 
 ## [0.3.0] — 2026-06-05
 

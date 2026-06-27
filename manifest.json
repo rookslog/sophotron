@@ -24,12 +24,12 @@
     }
   },
   "tools": [
-    { "name": "search_papers", "description": "Search philosophy papers via Semantic Scholar (PhilArchive-enriched)." },
+    { "name": "search_papers", "description": "Search philosophy papers via Semantic Scholar (PhilArchive-enriched). Optional category_id reranks results relative to an inferred taxonomy region." },
     { "name": "search_openalex", "description": "Search papers via OpenAlex with open-access PDF discovery." },
     { "name": "get_paper", "description": "Get paper details by S2 ID, DOI, arXiv ID, or PhilArchive code." },
     { "name": "get_citations", "description": "Get papers that cite a paper." },
     { "name": "get_references", "description": "Get a paper's bibliography." },
-    { "name": "get_related", "description": "Get SPECTER-based related papers." },
+    { "name": "get_related", "description": "Get SPECTER-based related papers. Optional category_id reranks results relative to an inferred taxonomy region." },
     { "name": "get_pdf", "description": "Resolve an open-access PDF (S2 → Unpaywall → OpenAlex → PhilArchive)." },
     { "name": "search_philarchive", "description": "Search the local PhilArchive open-access cache." },
     { "name": "harvest_philarchive", "description": "Incrementally harvest PhilArchive/PhilPapers OAI-PMH into the local cache." },
@@ -40,7 +40,8 @@
     { "name": "library_add", "description": "Save a paper to your personal library with optional tags and a note." },
     { "name": "library_remove", "description": "Remove a saved paper from your personal library by id, S2 id, or DOI." },
     { "name": "library_list", "description": "List your saved library papers, optionally filtered by tag." },
-    { "name": "recommend", "description": "Recommend papers to read next, seeded by your library (\"more like these\")." }
+    { "name": "recommend", "description": "Recommend papers to read next, seeded by your library (\"more like these\")." },
+    { "name": "category_papers", "description": "Papers near an inferred taxonomy category region, ranked by influence (a semantic lens over an inferred mapping, not an authoritative index)." }
   ],
   "user_config": {
     "semantic_scholar_api_key": {

@@ -72,17 +72,36 @@ npx @anthropic-ai/mcpb pack
 
 | Tool | Description |
 |------|-------------|
-| `search_papers` | Search via Semantic Scholar (auto-falls back to OpenAlex when S2 is rate-limited); PhilArchive PDF enrichment |
+| `search_papers` | Search via Semantic Scholar (auto-falls back to OpenAlex when S2 is rate-limited); PhilArchive PDF enrichment. Optional `category_id` reranks results relative to an inferred taxonomy region |
 | `search_openalex` | Search via OpenAlex with open-access PDF discovery (`philosophy_only`, `open_access_only` filters) |
 | `get_paper` | Paper details by S2 ID, DOI, arXiv ID, or PhilArchive code |
 | `get_citations` | Papers citing a paper |
 | `get_references` | A paper's bibliography |
-| `get_related` | SPECTER-based related papers |
+| `get_related` | SPECTER-based related papers. Optional `category_id` reranks results relative to an inferred taxonomy region |
 | `get_pdf` | Resolve an open-access PDF via the fallback chain (below) |
 | `search_philarchive` | Search the local PhilArchive open-access cache |
 | `harvest_philarchive` | Incrementally harvest the PhilPapers/PhilArchive OAI-PMH feed into the cache |
 | `get_cache_stats` | PhilArchive cache + cross-reference statistics |
 | `browse_taxonomy` | Browse the expert-curated PhilPapers category taxonomy (6,134 categories) |
+| `category_papers` | Papers near an inferred taxonomy-category region, ranked by influence — a semantic lens over an inferred mapping, not an authoritative index |
+| `download_paper` | Resolve an open-access PDF, extract its text, and store it as markdown (arxiv-mcp-server-compatible path) |
+| `read_paper` | Read back the stored text of a downloaded paper, paginated |
+| `library_add` / `library_remove` / `library_list` | A personal paper library (JSON-on-disk) with tags and notes |
+| `recommend` | "More like these," seeded by your library, via Semantic Scholar's hosted Recommendations API (SPECTER2) |
+
+### Taxonomy navigation (the discourse-cartographer layer)
+
+The PhilPapers taxonomy is more than a list to browse: each category is treated as an **inferred
+SPECTER2 region** (a coordinate in embedding space, seeded from the category name), so you can
+navigate papers *relative to a category*. Pass a `category_id` (the id `browse_taxonomy` returns)
+to `search_papers` or `get_related` to rerank the results by proximity to that region, or call
+`category_papers` for influence-ranked papers near it.
+
+This is a **semantic lens over an inferred mapping, not a classification claim** — results are
+tagged with relative proximity (nearer / farther / unplaceable), `placement: "inferred"`, and an
+honest confidence tier (`distinct` for semantically-clear coarse categories, `low` for fine,
+catch-all, or thinly-seeded ones). Transient Semantic Scholar outages are reported as
+`unavailable`, never as a confident empty region.
 
 ### PDF resolution (`get_pdf`)
 
@@ -115,21 +134,28 @@ PhilArchive's OAI-PMH metadata omits DOIs, so papers are linked by **fuzzy title
 
 ```
 src/
-├── index.ts                  # MCP server frontend (17 tools)
+├── index.ts                  # MCP server frontend (18 tools)
 ├── types.ts                  # shared types
-├── adapters/
-│   ├── semantic-scholar.ts   # S2 Graph/Recommendations API
+├── adapters/                 # one module per external API; never throw to callers
+│   ├── semantic-scholar.ts   # S2 Graph/Recommendations API (+ SPECTER2 embeddings)
 │   ├── openalex.ts           # OpenAlex works + OA discovery
 │   ├── unpaywall.ts          # DOI → OA PDF
-│   └── philarchive.ts        # PhilArchive/PhilPapers OAI-PMH + cache
-├── services/
+│   ├── crossref-api.ts       # api.crossref.org DOI metadata fallback
+│   ├── philarchive.ts        # PhilArchive/PhilPapers OAI-PMH + cache
+│   └── taxonomy.ts           # PhilPapers category hierarchy (cached)
+├── services/                 # cross-source logic
 │   ├── crossref.ts           # S2 ↔ PhilArchive fuzzy cross-reference
-│   └── pdf-resolver.ts       # S2 → Unpaywall → OpenAlex → PhilArchive chain
+│   ├── pdf-resolver.ts       # S2 → Unpaywall → OpenAlex → PhilArchive chain
+│   ├── paper-download.ts     # download_paper / read_paper full-text store
+│   ├── library.ts            # personal library (JSON-on-disk)
+│   └── taxonomy-bridge.ts    # taxonomy→papers semantic bridge (inferred centroids)
 └── utils/
     ├── fuzzy-match.ts         # title/author matching
+    ├── vector.ts             # cosine / centroid / proximity ranking
+    ├── rate-limit.ts         # serial rate limiter (S2 1 req/s)
     └── http.ts               # shared retry/backoff fetch
 
-data/                         # philarchive-cache.json, crossref-cache.json
+data/                         # philarchive-cache.json, crossref-cache.json, category-centroids.json (regenerable)
 scripts/smoke-test.mjs        # MCP stdio smoke test (also runs in CI)
 ```
 
