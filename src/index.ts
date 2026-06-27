@@ -52,6 +52,12 @@ import {
 } from './adapters/taxonomy.js';
 import { getCrossRefWork } from './adapters/crossref-api.js';
 import {
+  categoryLens,
+  categoryRegionPapers,
+  type CategoryLensResult,
+  type BuildDiagnostics,
+} from './services/taxonomy-bridge.js';
+import {
   loadLibrary,
   saveLibrary,
   upsertEntry,
@@ -70,6 +76,69 @@ const server = new McpServer({
   version: '0.3.0',
 });
 
+/**
+ * Shape a category-lens result (Phase B2) for a tool response. The lens is an
+ * INFERRED semantic ordering (D-016) — these strings are an acceptance criterion
+ * (BUILD-PLAN B2): they must read as "a semantic lens over an inferred mapping,
+ * not an authoritative index."
+ *
+ * Contract-preserving by design (review B2): the re-ranked papers stay under the
+ * tool's CANONICAL key (`papers` / `related`) as ONE flat, proximity-ordered list
+ * — a naive client that reads `result.papers` keeps working when the lens fires.
+ * Each paper gains a RELATIVE proximity frame (rank/percentile — never an absolute
+ * cosine, SPECTER2 is anisotropic), a membership-neutral `tier`
+ * (`nearer`/`farther`/`unplaceable`), and `placement:"inferred"`. Unplaceable
+ * (no-embedding) papers are surfaced last, never dropped. `tierCounts` is the
+ * at-a-glance two-tier summary.
+ */
+function lensResponse<T extends { id: string }>(
+  lens: CategoryLensResult<T>,
+  listKey: 'papers' | 'related',
+  base: Record<string, unknown>,
+) {
+  const placedPapers = lens.placed.map((p) => ({
+    ...p.paper,
+    placement: 'inferred' as const,
+    tier: p.tier,
+    proximityRank: p.rank,
+    proximityPercentile: p.percentile,
+  }));
+  const tierCounts = {
+    nearer: lens.placed.filter((p) => p.tier === 'nearer').length,
+    farther: lens.placed.filter((p) => p.tier === 'farther').length,
+    unplaceable: lens.placed.filter((p) => p.tier === 'unplaceable').length,
+  };
+
+  // coverage gloss + tier definitions ride in `note`; `caveat` carries the
+  // category-level reliability statement (kept machine-distinct, review B2).
+  const tierGloss =
+    'Papers stay under the standard key, ordered by proximity to the inferred region and tagged tier: "nearer" (upper half by proximity rank), "farther" (lower half), "unplaceable" (no SPECTER2 embedding — the coverage hole, surfaced not dropped). coverage = embedded of considered (the result set). Relative ranking only, not a membership claim.';
+  let note: string;
+  if (lens.coverage.considered > 0 && lens.coverage.embedded === 0) {
+    // A wholly-failed result-set embedding batch is caught upstream (categoryLens
+    // returns null + `unavailable`), so reaching here with embedded===0 means the
+    // result papers genuinely carry NO SPECTER2 embedding — a coverage hole, not a
+    // transient outage. Label it as such, not "rate-limited" (PR #20 finding).
+    note = `Could not place any result against "${lens.category.name}" — these papers carry no SPECTER2 embedding (a genuine coverage hole, common for older / humanities papers; a transient S2 outage would have been reported as "unavailable" instead). Order is unchanged and every paper is tier:"unplaceable". Not evidence that nothing is near the category.`;
+  } else if (lens.confidence === 'low') {
+    note = `LOW CONFIDENCE: "${lens.category.name}" is a fine-grained category whose inferred region is UNVALIDATED — treat this ordering as a weak suggestion. A semantic lens over an inferred mapping, not an authoritative index. ${tierGloss}`;
+  } else {
+    note = `Re-ranked as a semantic lens over an inferred mapping (category name → SPECTER2 region), not an authoritative PhilPapers index. ${tierGloss}`;
+  }
+
+  return {
+    ...base,
+    [listKey]: placedPapers,
+    category: lens.category,
+    lens: 'inferred-semantic-region',
+    confidence: lens.confidence,
+    caveat: lens.caveat,
+    coverage: lens.coverage,
+    tierCounts,
+    note,
+  };
+}
+
 // =============================================================================
 // Tool 1: Search Papers (via Semantic Scholar)
 // =============================================================================
@@ -78,7 +147,7 @@ server.registerTool(
   {
     title: 'Search Philosophy Papers',
     description:
-      'Search for philosophy papers using Semantic Scholar. Returns metadata, abstracts, and PDF URLs where available.',
+      'Search for philosophy papers using Semantic Scholar. Returns metadata, abstracts, and PDF URLs where available. Pass category_id (from browse_taxonomy) to re-rank results as a semantic lens over an inferred PhilPapers-category region — papers stay under "papers", each tagged with a relative proximity tier ("nearer"/"farther"/"unplaceable"); this is a "near category C" ordering, not an authoritative classification.',
     inputSchema: {
       query: z.string().describe('Search query (title, author, keywords)'),
       fields_of_study: z
@@ -90,9 +159,24 @@ server.registerTool(
       open_access_only: z.boolean().optional().describe('Only papers with open access PDFs'),
       limit: z.number().min(1).max(100).optional().describe('Max results (default: 10, max: 100)'),
       offset: z.number().min(0).optional().describe('Pagination offset'),
+      category_id: z
+        .string()
+        .optional()
+        .describe(
+          'PhilPapers category id (from browse_taxonomy). When set, re-ranks "papers" as a SEMANTIC LENS over an inferred category region — each paper gains a relative proximity tier ("nearer"/"farther"/"unplaceable") + proximityRank; NOT an authoritative classification. Coarse/distinct categories are more reliable; fine-grained leaves are flagged low-confidence. Skipped on the OpenAlex fallback (needs Semantic Scholar ids).',
+        ),
     },
   },
-  async ({ query, fields_of_study, year_from, year_to, open_access_only, limit, offset }) => {
+  async ({
+    query,
+    fields_of_study,
+    year_from,
+    year_to,
+    open_access_only,
+    limit,
+    offset,
+    category_id,
+  }) => {
     const result = await searchSemanticScholar({
       query,
       fieldsOfStudy: fields_of_study,
@@ -130,6 +214,9 @@ server.registerTool(
         };
       }
 
+      const note = category_id
+        ? `Semantic Scholar was unavailable (${result.error}); results from OpenAlex. The category lens was skipped — it needs Semantic Scholar ids.`
+        : `Semantic Scholar was unavailable (${result.error}); results from OpenAlex.`;
       const output = {
         papers: oa.works.map((w) => ({
           id: w.id,
@@ -146,27 +233,62 @@ server.registerTool(
         total: oa.total,
         offset: offset ?? 0,
         source: 'openalex',
-        note: `Semantic Scholar was unavailable (${result.error}); results from OpenAlex.`,
+        note,
       };
       return { content: [{ type: 'text', text: JSON.stringify(output, null, 2) }] };
     }
 
     // Enrich with PhilArchive data for PDF fallback
     const enrichedPapers = enrichPapers(result.papers);
+    const mapped = enrichedPapers.map((p) => ({
+      id: p.id,
+      title: p.title,
+      authors: p.authors,
+      year: p.year,
+      abstract: p.abstract,
+      citationCount: p.s2?.citationCount,
+      doi: p.s2?.doi,
+      pdfUrl: p.pdfUrl,
+      pdfSource: p.pdfSource,
+      url: p.s2?.url,
+    }));
+
+    // Category lens (Phase B2): re-rank as an inferred semantic region, not a
+    // classification. A null lens (unknown category / coverage hole) degrades to
+    // the unranked results with a note — never an error on a search.
+    // Skip the lens entirely when there are no base results to rank: building a
+    // centroid (an S2 call) to "re-rank" zero papers is wasted work and emits a
+    // vacuous lens. Empty results fall through to the plain return (PR #20 codex).
+    if (category_id && mapped.length > 0) {
+      const diag: BuildDiagnostics = {};
+      const lens = await categoryLens(category_id, mapped, (p) => p.id, {}, diag);
+      if (lens) {
+        const output = lensResponse(lens, 'papers', {
+          query,
+          total: result.total,
+          offset: result.offset,
+          source: 'semantic_scholar',
+        });
+        return { content: [{ type: 'text', text: JSON.stringify(output, null, 2) }] };
+      }
+      // A null lens degrades to unranked results. Distinguish a transient S2
+      // outage (retryable) from a permanent unknown-id/coverage-hole miss so we
+      // don't report a rate-limit as "no such region" (PR #20 codex finding).
+      const output = {
+        papers: mapped,
+        total: result.total,
+        offset: result.offset,
+        source: 'semantic_scholar',
+        ...(diag.unavailable ? { unavailable: diag.unavailable } : {}),
+        note: diag.unavailable
+          ? `Semantic Scholar was unavailable (${diag.unavailable}) while building the "${category_id}" region — the category lens was skipped (retryable; keyless S2 commonly rate-limits). Returning unranked results; retry to get the category ordering.`
+          : `No inferred region for category "${category_id}" (unknown id or no embeddable seeds); returning unranked results.`,
+      };
+      return { content: [{ type: 'text', text: JSON.stringify(output, null, 2) }] };
+    }
 
     const output = {
-      papers: enrichedPapers.map((p) => ({
-        id: p.id,
-        title: p.title,
-        authors: p.authors,
-        year: p.year,
-        abstract: p.abstract,
-        citationCount: p.s2?.citationCount,
-        doi: p.s2?.doi,
-        pdfUrl: p.pdfUrl,
-        pdfSource: p.pdfSource,
-        url: p.s2?.url,
-      })),
+      papers: mapped,
       total: result.total,
       offset: result.offset,
       source: 'semantic_scholar',
@@ -357,29 +479,77 @@ server.registerTool(
   {
     title: 'Get Related Papers',
     description:
-      'Get papers similar to a given paper (recommendations based on SPECTER embeddings).',
+      'Get papers similar to a given paper (recommendations based on SPECTER embeddings). Pass category_id (from browse_taxonomy) to re-rank the related set as a semantic lens over an inferred PhilPapers-category region — papers stay under "related", each tagged with a relative proximity tier; a "related, and near category C" ordering, not an authoritative classification.',
     inputSchema: {
       paper_id: z.string().describe('Paper ID (S2 ID or DOI)'),
       limit: z.number().min(1).max(100).optional().describe('Max results (default: 10)'),
+      category_id: z
+        .string()
+        .optional()
+        .describe(
+          'PhilPapers category id (from browse_taxonomy). When set, re-ranks "related" as a SEMANTIC LENS over an inferred category region — each paper gains a relative proximity tier ("nearer"/"farther"/"unplaceable") + proximityRank; not an authoritative classification. Coarse categories are more reliable; fine-grained leaves are flagged low-confidence.',
+        ),
     },
   },
-  async ({ paper_id, limit }) => {
-    const related = await getRelatedPapers(paper_id, limit ?? 10);
+  async ({ paper_id, limit, category_id }) => {
+    const relatedResult = await getRelatedPapers(paper_id, limit ?? 10);
+
+    // A transient recommendations-endpoint outage must not masquerade as "no
+    // related papers" — nor, with a category_id, as a confident empty lens (the
+    // recommendations API 429s independently of the graph API). Surface it as
+    // retryable, mirroring search_papers' error-divert (PR #20 5th instance).
+    if (relatedResult.error && relatedResult.papers.length === 0) {
+      const output = {
+        related: [],
+        count: 0,
+        unavailable: relatedResult.error,
+        note: `Semantic Scholar (recommendations) was unavailable (${relatedResult.error}) — this is NOT a claim that the paper has no related papers. Retry; keyless S2 commonly rate-limits.`,
+      };
+      return {
+        content: [{ type: 'text', text: JSON.stringify(output, null, 2) }],
+        isError: true,
+      };
+    }
+    const related = relatedResult.papers;
 
     // Enrich with PhilArchive for PDF access
     const enrichedRelated = enrichPapers(related);
+    const mapped = enrichedRelated.map((p) => ({
+      id: p.id,
+      title: p.title,
+      authors: p.authors,
+      year: p.year,
+      citationCount: p.s2?.citationCount,
+      pdfUrl: p.pdfUrl,
+      pdfSource: p.pdfSource,
+    }));
+
+    // Skip the lens entirely when there are no base results to rank: building a
+    // centroid (an S2 call) to "re-rank" zero papers is wasted work and emits a
+    // vacuous lens. Empty results fall through to the plain return (PR #20 codex).
+    if (category_id && mapped.length > 0) {
+      const diag: BuildDiagnostics = {};
+      const lens = await categoryLens(category_id, mapped, (p) => p.id, {}, diag);
+      if (lens) {
+        const output = lensResponse(lens, 'related', { count: mapped.length });
+        return { content: [{ type: 'text', text: JSON.stringify(output, null, 2) }] };
+      }
+      // Null lens → unranked fallback; a transient S2 outage is reported as
+      // retryable, not as a permanent no-region miss (PR #20 codex finding).
+      const output = {
+        related: mapped,
+        count: mapped.length,
+        ...(diag.unavailable ? { unavailable: diag.unavailable } : {}),
+        note: diag.unavailable
+          ? `Semantic Scholar was unavailable (${diag.unavailable}) while building the "${category_id}" region — the category lens was skipped (retryable; keyless S2 commonly rate-limits). Returning unranked results; retry to get the category ordering.`
+          : `No inferred region for category "${category_id}" (unknown id or no embeddable seeds); returning unranked results.`,
+      };
+      return { content: [{ type: 'text', text: JSON.stringify(output, null, 2) }] };
+    }
 
     const output = {
-      related: enrichedRelated.map((p) => ({
-        id: p.id,
-        title: p.title,
-        authors: p.authors,
-        year: p.year,
-        citationCount: p.s2?.citationCount,
-        pdfUrl: p.pdfUrl,
-        pdfSource: p.pdfSource,
-      })),
-      count: enrichedRelated.length,
+      related: mapped,
+      count: mapped.length,
     };
 
     return {
@@ -700,7 +870,7 @@ server.registerTool(
   {
     title: 'Browse PhilPapers Taxonomy',
     description:
-      'Browse the expert-curated PhilPapers category hierarchy (6,134 categories from a cached snapshot — the live PhilPapers API is Cloudflare-blocked). Omit category_id for the top-level areas; pass category_id to list its subcategories; pass query to find categories by name. To get papers in a category, take its name and call search_openalex or search_papers.',
+      'Browse the expert-curated PhilPapers category hierarchy (6,134 categories from a cached snapshot — the live PhilPapers API is Cloudflare-blocked). Omit category_id for the top-level areas; pass category_id to list its subcategories; pass query to find categories by name. With a category_id you can: call category_papers to list influential papers near that category region, or pass it as the category_id param to search_papers / get_related to re-rank by category proximity. (Those are an inferred semantic lens, not an authoritative classification.)',
     inputSchema: {
       category_id: z
         .string()
@@ -776,7 +946,7 @@ server.registerTool(
               topLevel: top,
               totalCategories: stats.totalCategories,
               source: 'philpapers_taxonomy',
-              hint: 'Pass a category_id to drill down, or query to search categories by name.',
+              hint: 'Pass a category_id to drill down, query to search categories by name, or category_papers(category_id) to see influential papers near a category region.',
             },
             null,
             2,
@@ -784,6 +954,91 @@ server.registerTool(
         },
       ],
     };
+  },
+);
+
+// =============================================================================
+// Tool 18: Papers near a Category Region (inferred — Phase B2)
+// =============================================================================
+server.registerTool(
+  'category_papers',
+  {
+    title: 'Papers in a Category Region (inferred)',
+    description:
+      'List influential papers near an INFERRED semantic region for a PhilPapers category. This is a semantic lens over an inferred mapping (category name → SPECTER2 centroid → nearby papers), NOT an authoritative PhilPapers classification or a canonical reading list. Pass a category_id from browse_taxonomy. Coarse/distinct categories (top-level areas, subfields) are MORE reliable but still an unvalidated per-category inference; fine-grained leaves — and miscellaneous/structural buckets and thin regions — are flagged low-confidence. Papers are ranked by influential citation count, each tagged with its relative proximity to the region.',
+    inputSchema: {
+      category_id: z.string().describe('PhilPapers category id (from browse_taxonomy)'),
+      limit: z.number().min(1).max(100).optional().describe('Max papers (default: 20)'),
+    },
+  },
+  async ({ category_id, limit }) => {
+    const region = await categoryRegionPapers(category_id, { limit: limit ?? 20 });
+    if (!region) {
+      // A null region is now a PERMANENT miss: an unknown id, or a genuine
+      // coverage hole (seeds found but none carry a SPECTER2 embedding).
+      // Transient upstream failures arrive separately as `region.unavailable`.
+      return {
+        content: [
+          {
+            type: 'text',
+            text: `No inferred region for category "${category_id}": either an unknown id, or a genuine coverage hole (its seed papers carry no SPECTER2 embeddings — common for older/humanities-heavy categories). Use browse_taxonomy to confirm the id.`,
+          },
+        ],
+        isError: true,
+      };
+    }
+
+    // A transient candidate-search failure is reported honestly as "unavailable",
+    // NOT as a confident empty region.
+    if (region.unavailable) {
+      return {
+        content: [
+          {
+            type: 'text',
+            text: JSON.stringify(
+              {
+                category: region.category,
+                lens: 'inferred-semantic-region',
+                confidence: region.confidence,
+                count: 0,
+                papers: [],
+                unavailable: region.unavailable,
+                note: `Semantic Scholar was unavailable (${region.unavailable}) while listing this region's papers — this is NOT a claim that the region is empty. Retry; keyless S2 commonly rate-limits.`,
+              },
+              null,
+              2,
+            ),
+          },
+        ],
+        isError: true,
+      };
+    }
+
+    const output = {
+      category: region.category,
+      lens: 'inferred-semantic-region',
+      confidence: region.confidence,
+      caveat: region.caveat,
+      coverage: region.coverage,
+      count: region.papers.length,
+      papers: region.papers.map((p) => ({
+        id: p.id,
+        title: p.title,
+        authors: p.authors,
+        year: p.year,
+        citationCount: p.citationCount,
+        influentialCitationCount: p.influentialCitationCount,
+        proximityRank: p.rank,
+        proximityPercentile: p.percentile,
+        placement: 'inferred',
+      })),
+      note:
+        region.confidence === 'low'
+          ? `LOW CONFIDENCE: "${region.category.name}" is a fine-grained category whose inferred region is UNVALIDATED — treat as a weak suggestion. A semantic lens over an inferred mapping, not an authoritative index. coverage = embedded of considered (name-matched candidates that carried a SPECTER2 embedding and are shown).`
+          : 'Influential papers near an inferred semantic region (category name → SPECTER2 centroid). A semantic lens over an inferred mapping, not an authoritative PhilPapers index. coverage = embedded of considered (name-matched candidates that carried an embedding and are shown).',
+    };
+
+    return { content: [{ type: 'text', text: JSON.stringify(output, null, 2) }] };
   },
 );
 

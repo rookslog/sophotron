@@ -109,6 +109,46 @@ export function getCategoryById(id: string): Category | null {
   return entry ? toCategory(entry, childrenByParent) : null;
 }
 
+/**
+ * Depth of a category below the root (id "1"): top-level areas = 1, their
+ * subfields = 2, and so on — the SHORTEST path to root (the hierarchy is a DAG,
+ * so a node may have several parents). Root itself = 0; an unknown id = -1. The
+ * taxonomy→papers bridge uses this to decide where name-bootstrap seeding is
+ * trusted (depth ≤2 = distinct/coarse) vs. flagged low-confidence (deeper).
+ */
+export function getCategoryDepth(id: string): number {
+  const { byId } = load();
+  const start = String(id);
+  if (start === ROOT_ID) return 0;
+  if (!byId.has(start)) return -1;
+
+  const visited = new Set<string>([start]);
+  let frontier = [start];
+  let depth = 0;
+  while (frontier.length > 0 && depth < 1000) {
+    depth++;
+    const next: string[] = [];
+    for (const node of frontier) {
+      const entry = byId.get(node);
+      const parents = entry
+        ? String(entry[2])
+            .split(',')
+            .map((s) => s.trim())
+            .filter(Boolean)
+        : [];
+      for (const parent of parents) {
+        if (parent === ROOT_ID) return depth;
+        if (!visited.has(parent)) {
+          visited.add(parent);
+          next.push(parent);
+        }
+      }
+    }
+    frontier = next;
+  }
+  return -1; // disconnected from root (shouldn't happen for valid data)
+}
+
 /** Case-insensitive substring search over category names. */
 export function findCategories(query: string, limit = 20): Category[] {
   const { raw, childrenByParent } = load();

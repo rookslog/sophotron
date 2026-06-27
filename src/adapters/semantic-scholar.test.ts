@@ -9,6 +9,7 @@ import {
   getSemanticScholarPaper,
   getRelatedPapers,
   getRecommendationsFromLists,
+  getPaperEmbeddings,
   getCitations,
   getReferences,
   toS2PaperId,
@@ -263,9 +264,10 @@ describe('semantic-scholar.ts', () => {
 
       const related = await getRelatedPapers('abc123');
 
-      expect(related).toHaveLength(2);
-      expect(related[0].id).toBe('related1');
-      expect(related[1].id).toBe('related2');
+      expect(related.papers).toHaveLength(2);
+      expect(related.papers[0].id).toBe('related1');
+      expect(related.papers[1].id).toBe('related2');
+      expect(related.error).toBeUndefined();
     });
 
     it('should call recommendations API endpoint', async () => {
@@ -281,12 +283,37 @@ describe('semantic-scholar.ts', () => {
       expect(callUrl).toContain('limit=10');
     });
 
-    it('should return empty array on error', async () => {
+    it('should carry an error channel (not a bare empty list) on a network error', async () => {
       mockFetch.mockRejectedValueOnce(new Error('Network error'));
 
       const related = await getRelatedPapers('abc123');
 
-      expect(related).toEqual([]);
+      // A transient failure must stay distinguishable from a genuine empty result
+      // so callers (e.g. the get_related category lens) don't dress it as "none".
+      expect(related.papers).toEqual([]);
+      expect(related.error).toMatch(/recommendations failed/i);
+    });
+
+    it('should carry an error channel on a transient (5xx) outage', async () => {
+      // 500 is not in fetchWithRetry's retry set ([429,502,503,504]), so it
+      // returns immediately (no backoff) yet is treated as transient/retryable.
+      mockFetch.mockResolvedValue({ ok: false, status: 500 });
+
+      const related = await getRelatedPapers('abc123');
+
+      expect(related.papers).toEqual([]);
+      expect(related.error).toMatch(/HTTP 500/);
+    });
+
+    it('should NOT label a permanent 404 as a retryable outage (codex)', async () => {
+      // 404 = the id has no recommendations / is unknown — a genuine empty, not a
+      // transient outage; it must not carry the retryable `error` channel.
+      mockFetch.mockResolvedValue({ ok: false, status: 404 });
+
+      const related = await getRelatedPapers('abc123');
+
+      expect(related.papers).toEqual([]);
+      expect(related.error).toBeUndefined();
     });
   });
 
@@ -502,5 +529,91 @@ describe('s2Fetch retry throttling', () => {
     expect(paper?.id).toBe('x');
     expect(callTimes).toHaveLength(2); // initial 503 + one retry
     expect(callTimes[1] - callTimes[0]).toBeGreaterThanOrEqual(60);
+  });
+});
+
+describe('getPaperEmbeddings', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    delete process.env.SEMANTIC_SCHOLAR_API_KEY;
+  });
+
+  it('maps each id to its SPECTER2 vector and the coverage hole to null, never dropping ids', async () => {
+    mockFetch.mockResolvedValueOnce({
+      ok: true,
+      json: async () => [
+        { paperId: 'p1', embedding: { model: 'specter_v2', vector: [0.1, 0.2, 0.3] } },
+        null, // S2 has no embedding for this paper (the ~18-35% coverage hole)
+        { paperId: 'p3', embedding: { model: 'specter_v2', vector: [0.4, 0.5, 0.6] } },
+      ],
+    });
+
+    const out = await getPaperEmbeddings(['p1', 'p2', 'p3']);
+
+    expect(out.size).toBe(3);
+    expect(out.get('p1')).toEqual([0.1, 0.2, 0.3]);
+    expect(out.get('p2')).toBeNull();
+    expect(out.get('p3')).toEqual([0.4, 0.5, 0.6]);
+  });
+
+  it('POSTs to the batch endpoint with the embedding field and an ids body', async () => {
+    mockFetch.mockResolvedValueOnce({ ok: true, json: async () => [null] });
+
+    await getPaperEmbeddings(['x']);
+
+    const [url, init] = mockFetch.mock.calls[0];
+    expect(String(url)).toContain('/paper/batch');
+    expect(String(url)).toContain('fields=embedding.specter_v2');
+    expect(init.method).toBe('POST');
+    expect(JSON.parse(init.body as string)).toEqual({ ids: ['x'] });
+  });
+
+  it('leaves a failed chunk ABSENT (not null) so a fetch failure is distinguishable from a coverage hole', async () => {
+    // 404 is non-retryable → exercises the `!response.ok` branch directly (a 429
+    // would back off/retry into a different mock, per the search tests' pattern).
+    mockFetch.mockResolvedValue({ ok: false, status: 404 });
+
+    const out = await getPaperEmbeddings(['a', 'b']);
+
+    // absent (fetch failed) — NOT present-with-null (which means "no embedding exists")
+    expect(out.has('a')).toBe(false);
+    expect(out.has('b')).toBe(false);
+    expect(out.get('a')).toBeUndefined();
+  });
+
+  it('treats an empty or missing vector as null', async () => {
+    mockFetch.mockResolvedValueOnce({
+      ok: true,
+      json: async () => [
+        { paperId: 'p1', embedding: { model: 'specter_v2', vector: [] } },
+        { paperId: 'p2', embedding: null },
+      ],
+    });
+
+    const out = await getPaperEmbeddings(['p1', 'p2']);
+
+    expect(out.get('p1')).toBeNull();
+    expect(out.get('p2')).toBeNull();
+  });
+
+  it('chunks more than 500 ids into separate batch requests', async () => {
+    const ids = Array.from({ length: 501 }, (_, i) => `id${i}`);
+    mockFetch
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () =>
+          ids.slice(0, 500).map((id) => ({ paperId: id, embedding: { vector: [1] } })),
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ids.slice(500).map((id) => ({ paperId: id, embedding: { vector: [2] } })),
+      });
+
+    const out = await getPaperEmbeddings(ids);
+
+    expect(mockFetch).toHaveBeenCalledTimes(2);
+    expect(out.size).toBe(501);
+    expect(out.get('id0')).toEqual([1]);
+    expect(out.get('id500')).toEqual([2]);
   });
 });

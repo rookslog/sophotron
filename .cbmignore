@@ -1,0 +1,31 @@
+# .cbmignore — scope the codebase-memory-mcp graph to CODE, not data/docs/build.
+# gitignore syntax, repo root. The graph should be src/ + scripts/ (real TS/JS),
+# never the JSON caches, the markdown ledger, or build output — otherwise tens of
+# thousands of low-value nodes (parsed JSON, doc headings) drown the code.
+#
+# IMPORTANT: changing this file requires `delete_project` + reindex, NOT a plain
+# reindex — incremental indexing and the auto-watcher won't drop already-indexed
+# nodes. (See ~/.claude/code-discovery.md.)
+
+# Dependencies & build output (dist/ duplicates src/)
+node_modules/
+dist/
+*.tsbuildinfo
+
+# Data caches — data, not code (categories.json ~6k entries, philarchive ~14k
+# records, the S2<->PhilArchive map). Parsing these inflates the graph massively.
+data/
+
+# Private planning ledger (its own nested git repo; all prose/markdown) and
+# stray reference material dropped into the project dir.
+.planning/
+texts/
+
+# Docs & prose — index the code, not markdown headings.
+*.md
+
+# Housekeeping
+coverage/
+_staging/
+.scratch/
+.claude/

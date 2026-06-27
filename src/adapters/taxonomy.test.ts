@@ -10,6 +10,7 @@ import {
   getTopLevelCategories,
   getChildCategories,
   getCategoryById,
+  getCategoryDepth,
   findCategories,
   getTaxonomyStats,
   resetTaxonomyCache,
@@ -64,5 +65,16 @@ describe('taxonomy.ts', () => {
 
   it('returns null for an unknown id', () => {
     expect(getCategoryById('99999')).toBeNull();
+  });
+
+  it('computes category depth (shortest path below root): top-level=1, subfield=2, leaf=3', () => {
+    expect(getCategoryDepth('10')).toBe(1); // top-level area
+    expect(getCategoryDepth('11')).toBe(2); // subfield
+    expect(getCategoryDepth('19')).toBe(3); // DAG leaf, parents at depth 2
+  });
+
+  it('depth of root is 0 and of an unknown id is -1', () => {
+    expect(getCategoryDepth('1')).toBe(0);
+    expect(getCategoryDepth('99999')).toBe(-1);
   });
 });

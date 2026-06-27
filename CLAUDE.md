@@ -4,13 +4,13 @@ This file orients an agent (or human) working on this repo: what it is, where th
 
 ## What this is
 
-**Sophotron** — an MCP server for philosophy-paper search/retrieval over four open sources — **Semantic Scholar** (backbone), **OpenAlex** + **Unpaywall** (open-access/PDF layer), and a cached **PhilArchive** OAI-PMH harvest. 17 MCP tools, TypeScript, `@modelcontextprotocol/sdk` + `zod`. Single-user, interactive research is the design target — not high-scale serving. (Name = *sopho-* "wisdom" + *-tron* "instrument"; **MCP is the current interface, not the identity** — the `adapters/`+`services/` core never imports MCP, so a CLI or other frontend can be added over it without a refactor. See D-013. "PhilPapers/PhilArchive" still names the *data source*, not the product.)
+**Sophotron** — an MCP server for philosophy-paper search/retrieval over four open sources — **Semantic Scholar** (backbone), **OpenAlex** + **Unpaywall** (open-access/PDF layer), and a cached **PhilArchive** OAI-PMH harvest. 18 MCP tools, TypeScript, `@modelcontextprotocol/sdk` + `zod`. Single-user, interactive research is the design target — not high-scale serving. (Name = *sopho-* "wisdom" + *-tron* "instrument"; **MCP is the current interface, not the identity** — the `adapters/`+`services/` core never imports MCP, so a CLI or other frontend can be added over it without a refactor. See D-013. "PhilPapers/PhilArchive" still names the *data source*, not the product.)
 
 ## Architecture (where things live)
 
-- `src/index.ts` — the MCP server frontend: registers all 17 tools, wires adapters→services→tools. Start here to understand the surface.
+- `src/index.ts` — the MCP server frontend: registers all 18 tools, wires adapters→services→tools. Start here to understand the surface.
 - `src/adapters/*` — one module per external API (`semantic-scholar`, `openalex`, `unpaywall`, `philarchive`). Adapters own URL building, parsing, and per-source quirks. **They never throw to callers**: return `{error}` / `null` / `[]`.
-- `src/services/*` — cross-source logic: `crossref.ts` (S2↔PhilArchive fuzzy matching + caches) and `pdf-resolver.ts` (the OA fallback chain).
+- `src/services/*` — cross-source logic: `crossref.ts` (S2↔PhilArchive fuzzy matching + caches), `pdf-resolver.ts` (the OA fallback chain), and `taxonomy-bridge.ts` (the taxonomy→papers semantic bridge — lazy SPECTER2 category centroids + the `category_id` lens on `search_papers`/`get_related` + `category_papers`; D-016).
 - `src/utils/http.ts` — **shared `fetchWithRetry`** (bounded exponential backoff + jitter on 429/5xx, `Retry-After`-aware, per-attempt timeout). New network calls should use it.
 - `src/utils/fuzzy-match.ts` — title/author similarity for DOI-less cross-referencing.
 - `data/*.json` — JSON caches (PhilArchive records, S2↔PhilArchive map). Resolved via `SOPHOTRON_DATA_DIR` or package-relative.
@@ -20,8 +20,10 @@ This file orients an agent (or human) working on this repo: what it is, where th
 - **TypeScript, ESM, `.js` import specifiers** (NodeNext): import sibling modules as `'./foo.js'` even though the source is `.ts`.
 - **Strict mode.** Keep `npm run typecheck` clean (it checks *everything*, including tests).
 - **Adapters degrade gracefully** — catch network/parse errors, log to `stderr` (never stdout — stdout is the MCP transport), return an empty/typed result.
+- **A transient failure must never wear the clothes of a genuine negative** (the honesty rule, hardened across PR #20). A retryable upstream failure — 429/5xx/network/JSON-parse — must stay *distinguishable* from a real "none" all the way to the user, never collapsed into the same `[]` / `null` / `count: 0` / "not found" that means "genuinely zero". Two halves: **(a) adapters signal** the failure rather than swallow it — carry an `error` field on the result (S2/OpenAlex/PhilArchive search results do), or leave a map key *absent* vs. present-with-`null` (`getPaperEmbeddings`: absent = fetch failed, present-null = genuine coverage hole). A bare `console.error(...); return []` is the anti-pattern — the caller can't tell a 429 from real emptiness. **(b) handlers surface it** — the MCP tool response says "retryable; S2 commonly rate-limits without a key", e.g. a `hint`/`note`/`unavailable` field. Good examples: `recommend` (rate-limit `hint`), `category_papers` / the `category_id` lens (`unavailable` + retry note). Known still-flat negatives (a follow-up, not this PR's scope): `get_citations` / `get_references` / `get_related` / `get_paper` report a 429 as `count: 0` / "not found".
 - **Match the surrounding style**: small focused functions; JSDoc headers cite the research/design note that motivated the code where one exists.
 - **Every new module gets a `*.test.ts`** with mocked `global.fetch`. Network-dependent assertions go in the integration suite (gated by `SKIP_INTEGRATION`/`CI`).
+- **Code discovery is graph-first.** This repo is indexed in `codebase-memory-mcp` (project `Users-rookslog-Development-sophotron`); reach for `search_graph` / `search_code` / `trace_path` before grep when locating TS definitions, call-chains, or "who calls X". Plain Read/Grep for prose, configs, and JSON. `.cbmignore` (repo root) scopes the graph to code (`src/` + `scripts/`) by excluding `data/` JSON, `dist/`, `.planning/`, `texts/`, and `*.md`. After editing `.cbmignore` — or after large code changes — refresh with `delete_project` + `index_repository` (a plain reindex won't drop now-ignored nodes).
 
 ## Build / test / verify (the verification spine)
 

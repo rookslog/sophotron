@@ -297,7 +297,7 @@ export async function getSemanticScholarPaper(
 export async function getRelatedPapers(
   paperId: string,
   limit: number = 10,
-): Promise<SemanticScholarPaper[]> {
+): Promise<{ papers: SemanticScholarPaper[]; error?: string }> {
   try {
     const url = new URL(`${RECOMMENDATIONS_API_BASE}/papers/${encodeURIComponent(paperId)}/`);
     url.searchParams.set('fields', CITATION_FIELDS);
@@ -308,18 +308,33 @@ export async function getRelatedPapers(
     });
 
     if (!response.ok) {
-      console.error(`Semantic Scholar recommendations failed: ${response.status}`);
-      return [];
+      // Carry an error channel (like searchSemanticScholar) so a TRANSIENT failure
+      // stays distinguishable from a genuine "no recommendations" — callers must
+      // not dress an outage as an empty result (PR #20, the 5th instance). But a
+      // PERMANENT 4xx (404/400 for an unknown/unsupported paper_id) is genuinely
+      // "no recommendations", NOT a retryable outage — labeling it retryable is the
+      // inverse error (PR #20 codex). Only 429 + 5xx are transient/retryable.
+      const transient = response.status === 429 || response.status >= 500;
+      if (transient) {
+        console.error(`Semantic Scholar recommendations failed: ${response.status}`);
+        return {
+          papers: [],
+          error: `Semantic Scholar recommendations failed (HTTP ${response.status}); keyless S2 commonly rate-limits.`,
+        };
+      }
+      // Permanent client error (e.g. 404/400): the id has no recommendations.
+      return { papers: [] };
     }
 
     const data = (await response.json()) as {
       recommendedPapers?: Record<string, unknown>[];
     };
 
-    return (data.recommendedPapers || []).map(parsePaper);
+    return { papers: (data.recommendedPapers || []).map(parsePaper) };
   } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
     console.error('Semantic Scholar recommendations failed:', error);
-    return [];
+    return { papers: [], error: `Semantic Scholar recommendations failed: ${message}` };
   }
 }
 
@@ -365,6 +380,71 @@ export async function getRecommendationsFromLists(
     console.error('Semantic Scholar list recommendations failed:', error);
     return [];
   }
+}
+
+/** Pull the 768-dim SPECTER2 vector out of a batch item, or null if absent. */
+function extractSpecterVector(item: Record<string, unknown> | null | undefined): number[] | null {
+  if (!item) return null;
+  const embedding = item.embedding as { vector?: unknown } | undefined;
+  const vector = embedding?.vector;
+  if (Array.isArray(vector) && vector.length > 0 && vector.every((n) => typeof n === 'number')) {
+    return vector as number[];
+  }
+  return null;
+}
+
+/**
+ * Fetch SPECTER2 (`specter_v2`, 768-dim) embeddings for many papers in one shot
+ * via `POST /graph/v1/paper/batch?fields=embedding.specter_v2` (verified live to
+ * return `{model:"specter_v2", vector:[768]}` per paper, 2026-06-26). This is the
+ * vector foundation for the taxonomy→papers bridge (D-016): category centroids
+ * and category-aware reranking are built from these embeddings.
+ *
+ * Two distinct "no vector" outcomes, deliberately distinguishable by the caller
+ * (PR #20 review — a transient outage must not look like a real coverage hole):
+ *   - **present with `null`** → the batch fetch SUCCEEDED but Semantic Scholar has
+ *     no embedding for this paper (~18–35%, skewed to older / humanities works) —
+ *     a genuine coverage hole, reported per id, never silently dropped (spec §3).
+ *   - **absent from the map** → the batch this id was in FAILED to fetch (non-ok
+ *     response or network error); the embedding status is unknown, not "missing".
+ * Callers that only need a vector can keep using `map.get(id) ?? null` (both
+ * outcomes read as unplaceable). Callers that must tell a 429 from a coverage hole
+ * check `map.has(id)`. Ids are chunked into batches of 500 (the endpoint cap)
+ * issued serially through the shared `s2Fetch` throttle; a failed chunk never
+ * throws — its ids are simply left absent.
+ */
+export async function getPaperEmbeddings(ids: string[]): Promise<Map<string, number[] | null>> {
+  const out = new Map<string, number[] | null>();
+  const BATCH_LIMIT = 500;
+
+  for (let i = 0; i < ids.length; i += BATCH_LIMIT) {
+    const chunk = ids.slice(i, i + BATCH_LIMIT);
+    try {
+      const url = `${GRAPH_API_BASE}/paper/batch?fields=embedding.specter_v2`;
+      const response = await s2Fetch(url, {
+        method: 'POST',
+        headers: { ...buildHeaders(), 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ids: chunk }),
+      });
+
+      if (!response.ok) {
+        // Leave the chunk's ids ABSENT (not null) so the caller can tell this
+        // fetch failure apart from a genuine no-embedding coverage hole.
+        console.error(`Semantic Scholar batch embeddings failed: ${response.status}`);
+        continue;
+      }
+
+      const data = (await response.json()) as Array<Record<string, unknown> | null>;
+      chunk.forEach((id, idx) => {
+        out.set(id, extractSpecterVector(Array.isArray(data) ? data[idx] : null));
+      });
+    } catch (error) {
+      // Network/parse error → also a fetch failure → leave ids absent.
+      console.error('Semantic Scholar batch embeddings failed:', error);
+    }
+  }
+
+  return out;
 }
 
 /**

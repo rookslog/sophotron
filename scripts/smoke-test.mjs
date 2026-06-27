@@ -47,6 +47,7 @@ const EXPECTED_TOOLS = [
   'get_cache_stats',
   'search_openalex',
   'browse_taxonomy',
+  'category_papers',
   'download_paper',
   'read_paper',
   'library_add',
@@ -122,16 +123,53 @@ async function main() {
   // browse_taxonomy — local cached PhilPapers taxonomy, deterministic
   const tax = await client.callTool({ name: 'browse_taxonomy', arguments: {} });
   let taxTotal = 0,
-    taxTop = 0;
+    taxTop = 0,
+    topCategoryId = null,
+    topCategoryName = null;
   try {
     const o = JSON.parse(firstText(tax));
     taxTotal = o.totalCategories ?? 0;
     taxTop = o.topLevel?.length ?? 0;
+    // Pick the first NON-misc top-level area: a "*, Misc" catch-all is now flagged
+    // low-confidence (PR #20 codex), so it would not demonstrate the distinct case.
+    const isMisc = (n) => /(^|,\s*)misc(ellaneous)?$/i.test(String(n || '').trim());
+    const top = (o.topLevel ?? []).find((c) => !isMisc(c?.name)) ?? o.topLevel?.[0] ?? null;
+    topCategoryId = top?.id ?? null;
+    topCategoryName = top?.name ?? null;
   } catch {}
   note(
     taxTotal > 0 && taxTop > 0,
     `browse_taxonomy → ${taxTop} top-level areas of ${taxTotal} categories`,
   );
+
+  // category_papers — coarse-atlas check (Phase B2). A top-level area is the
+  // maximally-distinct case where name-bootstrap should infer a confident region.
+  // SOFT: needs live Semantic Scholar (search + batch embeddings), so it never
+  // hard-fails CI; the assertion is RELATIVE (a non-empty region, confidence
+  // surfaced), never an absolute-cosine threshold (spec §3, anisotropy).
+  if (topCategoryId) {
+    const cp = await client.callTool({
+      name: 'category_papers',
+      arguments: { category_id: topCategoryId, limit: 5 },
+    });
+    let cpObj = {};
+    try {
+      cpObj = JSON.parse(firstText(cp));
+    } catch {}
+    const cpOk = (cpObj.papers?.length ?? 0) > 0 && typeof cpObj.confidence === 'string';
+    liveNote(
+      cpOk,
+      `category_papers("${topCategoryName}") → ${cpObj.papers?.length ?? 0} papers, confidence=${cpObj.confidence ?? '?'}, coverage=${cpObj.coverage ? `${cpObj.coverage.embedded}/${cpObj.coverage.considered}` : '?'}`,
+    );
+    if (cpOk) {
+      const top = cpObj.papers[0];
+      console.log(
+        `   e.g. "${String(top.title).slice(0, 60)}" (infl=${top.influentialCitationCount ?? '?'}, proxRank=${top.proximityRank})`,
+      );
+    }
+  } else {
+    console.log('ℹ category_papers check skipped (no top-level category id surfaced)');
+  }
 
   // get_cache_stats — confirms caches loaded
   const stats = await client.callTool({ name: 'get_cache_stats', arguments: {} });

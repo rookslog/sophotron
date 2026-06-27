@@ -10,6 +10,8 @@ dist/
 
 # Cache
 data/taxonomy.json
+# Lazily-built, regenerable per-run centroid cache for the taxonomy→papers bridge (Phase B).
+data/category-centroids.json
 
 # IDE
 .vscode/
