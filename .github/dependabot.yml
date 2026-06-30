@@ -8,6 +8,11 @@ updates:
     groups:
       dev-dependencies:
         dependency-type: development
+    ignore:
+      # @types/node tracks the Node runtime floor (engines.node >=22); a major ahead of
+      # the supported runtime breaks typecheck against APIs the floor lacks (see PR #16).
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
     labels:
       - dependencies
 
