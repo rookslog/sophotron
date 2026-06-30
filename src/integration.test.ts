@@ -139,7 +139,7 @@ describe.skipIf(SKIP)('Integration Tests', () => {
       await delay(1000);
 
       // Use a known S2 paper ID (Nagel's bat paper)
-      const paper = await withRetry(() =>
+      const { paper } = await withRetry(() =>
         getSemanticScholarPaper('4eb08cde61a49ac0b2e63c0ee30c4c93c0c58ca8'),
       );
 

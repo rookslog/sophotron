@@ -39,12 +39,13 @@ describe('unpaywall.ts', () => {
       }),
     );
 
-    const r = await getUnpaywall('10.1007/s11019-014-9560-2');
-    expect(r?.isOpenAccess).toBe(true);
-    expect(r?.pdfUrl).toBe('https://repo.example/paper.pdf');
-    expect(r?.landingPageUrl).toBe('https://repo.example/landing');
-    expect(r?.hostType).toBe('repository');
-    expect(r?.oaStatus).toBe('green');
+    const { result, error } = await getUnpaywall('10.1007/s11019-014-9560-2');
+    expect(error).toBeUndefined();
+    expect(result?.isOpenAccess).toBe(true);
+    expect(result?.pdfUrl).toBe('https://repo.example/paper.pdf');
+    expect(result?.landingPageUrl).toBe('https://repo.example/landing');
+    expect(result?.hostType).toBe('repository');
+    expect(result?.oaStatus).toBe('green');
 
     const url = String(mockFetch.mock.calls[0][0]);
     expect(url).toContain('api.unpaywall.org/v2/');
@@ -57,20 +58,46 @@ describe('unpaywall.ts', () => {
     expect(String(mockFetch.mock.calls[0][0])).toContain('/v2/10.1234');
   });
 
-  it('returns null for a non-DOI input without calling the API', async () => {
-    const r = await getUnpaywall('not-a-doi');
-    expect(r).toBeNull();
+  it('returns a genuine null (no error) for a non-DOI input without calling the API', async () => {
+    const { result, error } = await getUnpaywall('not-a-doi');
+    expect(result).toBeNull();
+    expect(error).toBeUndefined();
     expect(mockFetch).not.toHaveBeenCalled();
   });
 
-  it('returns null on 404 (DOI unknown to Unpaywall)', async () => {
+  it('returns a genuine null (no error) on 404 (DOI unknown to Unpaywall)', async () => {
     mockFetch.mockResolvedValueOnce({
       ok: false,
       status: 404,
       statusText: 'NF',
       headers: { get: () => null },
     });
-    expect(await getUnpaywall('10.1234/unknown')).toBeNull();
+    const { result, error } = await getUnpaywall('10.1234/unknown');
+    // 404 = DOI unknown to Unpaywall — a genuine "no OA location", not retryable.
+    expect(result).toBeNull();
+    expect(error).toBeUndefined();
+  });
+
+  it('carries an error (not a bare null) on a transient 5xx outage', async () => {
+    // A retryable Unpaywall outage must stay distinguishable so the PDF chain does
+    // not report it as a confident "no PDF" (D-017). 500 is not in fetchWithRetry's
+    // retry set, so it returns immediately (no backoff).
+    mockFetch.mockResolvedValue({
+      ok: false,
+      status: 500,
+      statusText: 'err',
+      headers: { get: () => null },
+    });
+    const { result, error } = await getUnpaywall('10.1234/x');
+    expect(result).toBeNull();
+    expect(error).toMatch(/HTTP 500/);
+  });
+
+  it('carries an error on a network failure', async () => {
+    mockFetch.mockRejectedValueOnce(new Error('Network down'));
+    const { result, error } = await getUnpaywall('10.1234/x');
+    expect(result).toBeNull();
+    expect(error).toContain('Network down');
   });
 
   it('uses UNPAYWALL_EMAIL when set', async () => {

@@ -58,7 +58,7 @@ function mockPdfFetch(bytes = new Uint8Array([0x25, 0x50, 0x44, 0x46])) {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  mockS2.mockResolvedValue(null);
+  mockS2.mockResolvedValue({ paper: null });
 });
 
 afterAll(() => {
@@ -175,10 +175,12 @@ describe('downloadPaper unavailable paths (c)', () => {
     const fetchSpy = vi.fn();
     global.fetch = fetchSpy as unknown as typeof fetch;
     mockS2.mockResolvedValueOnce({
-      id: 'S2X',
-      title: 'PA Paper',
-      authors: [],
-      doi: undefined,
+      paper: {
+        id: 'S2X',
+        title: 'PA Paper',
+        authors: [],
+        doi: undefined,
+      },
     });
     mockResolve.mockResolvedValueOnce({
       pdfUrl: 'https://philarchive.org/archive/ABC.pdf',
@@ -195,10 +197,36 @@ describe('downloadPaper unavailable paths (c)', () => {
     expect(fetchSpy).not.toHaveBeenCalled();
   });
 
+  it('PhilArchive fallback after a transient OA outage: carries upstreamUnavailable (retryable)', async () => {
+    // The OA chain hit a transient outage, then fell back to a browser-only PhilArchive
+    // URL carrying upstreamUnavailable. That is NOT an agent-fetchable PDF, so the
+    // outage must ride through browserOnlyUnavailable → the handler marks it isError,
+    // not a confirmed browser-only result (D-017; codex P2).
+    const fetchSpy = vi.fn();
+    global.fetch = fetchSpy as unknown as typeof fetch;
+    mockS2.mockResolvedValueOnce({
+      paper: { id: 'S2PA', title: 'PA + outage', authors: [], doi: undefined },
+    });
+    mockResolve.mockResolvedValueOnce({
+      pdfUrl: 'https://philarchive.org/archive/ABC.pdf',
+      source: 'philarchive',
+      agentFetchable: false,
+      upstreamUnavailable: 'OpenAlex unavailable (HTTP 503)',
+    });
+    const result = await downloadPaper({ paperId: 'S2PA' });
+    expect('unavailable' in result && result.unavailable).toBe(true);
+    if ('unavailable' in result) {
+      expect(result.source).toBe('philarchive');
+      expect(result.upstreamUnavailable).toBe('OpenAlex unavailable (HTTP 503)');
+      expect(result.message).toMatch(/may exist on retry|OA source was unavailable/i);
+    }
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
   it('no agent-fetchable PDF: returns no-PDF message WITHOUT fetching', async () => {
     const fetchSpy = vi.fn();
     global.fetch = fetchSpy as unknown as typeof fetch;
-    mockS2.mockResolvedValueOnce({ id: 'S2Y', title: 'No PDF Paper', authors: [] });
+    mockS2.mockResolvedValueOnce({ paper: { id: 'S2Y', title: 'No PDF Paper', authors: [] } });
     mockResolve.mockResolvedValueOnce({
       pdfUrl: null,
       source: 'none',
@@ -212,13 +240,97 @@ describe('downloadPaper unavailable paths (c)', () => {
     expect(fetchSpy).not.toHaveBeenCalled();
   });
 
+  it('S2 transient outage + no DOI/title fallback: returns a retryable error, not "not found"', async () => {
+    // S2 429s and the id is neither a DOI nor has a title → there is nothing to
+    // recover from. The outage must surface as retryable, NOT a confident
+    // "paper not found" (D-017, review F-β / codex P1).
+    mockS2.mockResolvedValueOnce({
+      paper: null,
+      error: 'Semantic Scholar paper fetch failed (HTTP 429); keyless S2 commonly rate-limits.',
+    });
+    const result = await downloadPaper({ paperId: 'unknown-non-doi-id' });
+    expect('error' in result).toBe(true);
+    if ('error' in result) {
+      expect(result.error).toMatch(/unavailable|retryable/i);
+      expect(result.error).toContain('HTTP 429');
+      expect(result.error).not.toMatch(/^Paper not found/);
+    }
+  });
+
+  it('S2 transient + DOI fallback finds no PDF: surfaces s2Error, not a confident "no OA PDF"', async () => {
+    // S2 429s; we fall back to resolvePdf({doi}) which GENUINELY finds no PDF (no
+    // upstreamUnavailable). But S2's own OA copy was never checked, so the negative
+    // is unproven — s2Error must be surfaced (D-017, review F-β).
+    const fetchSpy = vi.fn();
+    global.fetch = fetchSpy as unknown as typeof fetch;
+    mockS2.mockResolvedValueOnce({
+      paper: null,
+      error: 'Semantic Scholar paper fetch failed (HTTP 503); keyless S2 commonly rate-limits.',
+    });
+    mockResolve.mockResolvedValueOnce({ pdfUrl: null, source: 'none', agentFetchable: false });
+    const result = await downloadPaper({ paperId: '10.5555/x' });
+    expect('unavailable' in result && result.unavailable).toBe(true);
+    if ('unavailable' in result) {
+      expect(result.message).toMatch(/could not confirm|unavailable/i);
+      expect(result.upstreamUnavailable).toContain('HTTP 503');
+    }
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it('S2 transient AND OA-chain transient both set: the OA-chain outage wins (?? precedence)', async () => {
+    // Pins `resolution.upstreamUnavailable ?? s2Error` — when both are present the
+    // OA chain's (more specific to the actual no-PDF result) is surfaced, per F-β.
+    const fetchSpy = vi.fn();
+    global.fetch = fetchSpy as unknown as typeof fetch;
+    mockS2.mockResolvedValueOnce({
+      paper: null,
+      error: 'Semantic Scholar paper fetch failed (HTTP 429)',
+    });
+    mockResolve.mockResolvedValueOnce({
+      pdfUrl: null,
+      source: 'none',
+      agentFetchable: false,
+      upstreamUnavailable: 'OpenAlex unavailable (HTTP 503)',
+    });
+    const result = await downloadPaper({ paperId: '10.5555/x' });
+    expect('unavailable' in result && result.unavailable).toBe(true);
+    if ('unavailable' in result) {
+      expect(result.upstreamUnavailable).toBe('OpenAlex unavailable (HTTP 503)');
+      expect(result.upstreamUnavailable).not.toContain('429');
+    }
+  });
+
+  it('resolution carries upstreamUnavailable: reports unconfirmed, not "no OA PDF found"', async () => {
+    // S2 resolved the paper, but the OA chain hit a transient outage → resolvePdf
+    // returns source:none with upstreamUnavailable. download_paper must surface it
+    // as unconfirmed, not a confident "no OA PDF" (D-017).
+    const fetchSpy = vi.fn();
+    global.fetch = fetchSpy as unknown as typeof fetch;
+    mockS2.mockResolvedValueOnce({ paper: { id: 'S2U', title: 'OA Outage Paper', authors: [] } });
+    mockResolve.mockResolvedValueOnce({
+      pdfUrl: null,
+      source: 'none',
+      agentFetchable: false,
+      upstreamUnavailable: 'OpenAlex unavailable (HTTP 429)',
+    });
+    const result = await downloadPaper({ paperId: 'S2U' });
+    expect('unavailable' in result && result.unavailable).toBe(true);
+    if ('unavailable' in result) {
+      expect(result.message).toMatch(/could not confirm|unavailable/i);
+      expect(result.upstreamUnavailable).toBe('OpenAlex unavailable (HTTP 429)');
+    }
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
   it('happy path: resolves a fetchable PDF and stores it', async () => {
     mockPdfFetch();
     mockS2.mockResolvedValueOnce({
-      id: 'S2Z',
-      title: 'Fetchable Paper',
-      authors: ['A. Author'],
-      doi: '10.5555/abc',
+      paper: {
+        id: 'S2Z',
+        title: 'Fetchable Paper',
+        authors: ['A. Author'],
+        doi: '10.5555/abc',
+      },
     });
     mockResolve.mockResolvedValueOnce({
       pdfUrl: 'https://oa.example.org/full.pdf',

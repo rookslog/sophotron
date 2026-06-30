@@ -41,6 +41,29 @@ export interface SearchResult {
   error?: string;
 }
 
+/**
+ * A list of papers plus an optional transient-failure signal (D-017). An empty
+ * `papers` with `error` set means the upstream call FAILED retryably (429/5xx/
+ * network) — NOT a genuine "this paper has no citations/references". An empty
+ * `papers` with no `error` is a genuine empty (permanent 4xx). Mirrors
+ * `getRelatedPapers`'s shape so handlers can divert uniformly.
+ */
+export interface PaperListResult {
+  papers: SemanticScholarPaper[];
+  error?: string;
+}
+
+/**
+ * A single paper (or a genuine `null`) plus an optional transient-failure signal
+ * (D-017). `paper: null` with no `error` is a genuine not-found (404/permanent
+ * 4xx); `paper: null` WITH `error` is a retryable outage (429/5xx/network) that
+ * must NOT be reported to the user as "paper not found".
+ */
+export interface PaperResult {
+  paper: SemanticScholarPaper | null;
+  error?: string;
+}
+
 // Constants
 const GRAPH_API_BASE = 'https://api.semanticscholar.org/graph/v1';
 const RECOMMENDATIONS_API_BASE = 'https://api.semanticscholar.org/recommendations/v1';
@@ -264,9 +287,7 @@ export async function searchSemanticScholar(options: SearchOptions): Promise<Sea
 /**
  * Get details for a single paper by ID
  */
-export async function getSemanticScholarPaper(
-  paperId: string,
-): Promise<SemanticScholarPaper | null> {
+export async function getSemanticScholarPaper(paperId: string): Promise<PaperResult> {
   try {
     const url = new URL(`${GRAPH_API_BASE}/paper/${encodeURIComponent(paperId)}`);
     url.searchParams.set('fields', PAPER_FIELDS);
@@ -276,18 +297,28 @@ export async function getSemanticScholarPaper(
     });
 
     if (!response.ok) {
-      if (response.status === 404) {
-        return null;
+      // Distinguish a TRANSIENT outage (429/5xx) — retryable, must not be reported
+      // as a genuine not-found — from a PERMANENT 4xx (404 unknown id, 400
+      // malformed), which is a real "no such paper". (D-017; mirrors
+      // getRelatedPapers. The inverse error — dressing a 429 as a 404 "not found" —
+      // is exactly the F1–F6 collapse this fixes.)
+      const transient = response.status === 429 || response.status >= 500;
+      if (transient) {
+        console.error(`Semantic Scholar paper fetch failed: ${response.status}`);
+        return {
+          paper: null,
+          error: `Semantic Scholar paper fetch failed (HTTP ${response.status}); keyless S2 commonly rate-limits.`,
+        };
       }
-      console.error(`Semantic Scholar paper fetch failed: ${response.status}`);
-      return null;
+      return { paper: null };
     }
 
     const data = (await response.json()) as Record<string, unknown>;
-    return parsePaper(data);
+    return { paper: parsePaper(data) };
   } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
     console.error('Semantic Scholar paper fetch failed:', error);
-    return null;
+    return { paper: null, error: `Semantic Scholar paper fetch failed: ${message}` };
   }
 }
 
@@ -297,7 +328,7 @@ export async function getSemanticScholarPaper(
 export async function getRelatedPapers(
   paperId: string,
   limit: number = 10,
-): Promise<{ papers: SemanticScholarPaper[]; error?: string }> {
+): Promise<PaperListResult> {
   try {
     const url = new URL(`${RECOMMENDATIONS_API_BASE}/papers/${encodeURIComponent(paperId)}/`);
     url.searchParams.set('fields', CITATION_FIELDS);
@@ -345,15 +376,17 @@ export async function getRelatedPapers(
  * library / reading list via S2's multi-paper recommendations endpoint (POST
  * positive + optional negative ids → ranked candidates). This is the arxiv-sanity
  * pattern — positive examples in, ranked recommendations out — computed
- * server-side, so no local embedding index is needed. Returns [] for an empty
- * seed list or on any error (keyless S2 may 429).
+ * server-side, so no local embedding index is needed. Returns `{papers:[]}` for an
+ * empty seed list or a genuine empty; a TRANSIENT failure (429/5xx/network) carries
+ * an `error` so the `recommend` handler can surface a retryable outage instead of
+ * reporting "no recommendations" (D-017; permanent 4xx stays a genuine empty).
  */
 export async function getRecommendationsFromLists(
   positivePaperIds: string[],
   negativePaperIds: string[] = [],
   limit: number = 20,
-): Promise<SemanticScholarPaper[]> {
-  if (positivePaperIds.length === 0) return [];
+): Promise<PaperListResult> {
+  if (positivePaperIds.length === 0) return { papers: [] };
 
   try {
     const url = new URL(`${RECOMMENDATIONS_API_BASE}/papers/`);
@@ -367,18 +400,26 @@ export async function getRecommendationsFromLists(
     });
 
     if (!response.ok) {
-      console.error(`Semantic Scholar list recommendations failed: ${response.status}`);
-      return [];
+      const transient = response.status === 429 || response.status >= 500;
+      if (transient) {
+        console.error(`Semantic Scholar list recommendations failed: ${response.status}`);
+        return {
+          papers: [],
+          error: `Semantic Scholar recommendations failed (HTTP ${response.status}); keyless S2 commonly rate-limits.`,
+        };
+      }
+      return { papers: [] };
     }
 
     const data = (await response.json()) as {
       recommendedPapers?: Record<string, unknown>[];
     };
 
-    return (data.recommendedPapers || []).map(parsePaper);
+    return { papers: (data.recommendedPapers || []).map(parsePaper) };
   } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
     console.error('Semantic Scholar list recommendations failed:', error);
-    return [];
+    return { papers: [], error: `Semantic Scholar recommendations failed: ${message}` };
   }
 }
 
@@ -450,10 +491,7 @@ export async function getPaperEmbeddings(ids: string[]): Promise<Map<string, num
 /**
  * Get papers that cite the given paper
  */
-export async function getCitations(
-  paperId: string,
-  limit: number = 100,
-): Promise<SemanticScholarPaper[]> {
+export async function getCitations(paperId: string, limit: number = 100): Promise<PaperListResult> {
   try {
     const url = new URL(`${GRAPH_API_BASE}/paper/${encodeURIComponent(paperId)}/citations`);
     url.searchParams.set('fields', CITATION_FIELDS);
@@ -464,20 +502,32 @@ export async function getCitations(
     });
 
     if (!response.ok) {
-      console.error(`Semantic Scholar citations failed: ${response.status}`);
-      return [];
+      // Transient (429/5xx) → carry an error so the handler doesn't report it as
+      // `count: 0` (a genuine "no citations"). Permanent 4xx → genuine empty. (D-017.)
+      const transient = response.status === 429 || response.status >= 500;
+      if (transient) {
+        console.error(`Semantic Scholar citations failed: ${response.status}`);
+        return {
+          papers: [],
+          error: `Semantic Scholar citations failed (HTTP ${response.status}); keyless S2 commonly rate-limits.`,
+        };
+      }
+      return { papers: [] };
     }
 
     const data = (await response.json()) as {
       data?: Array<{ citingPaper?: Record<string, unknown> }>;
     };
 
-    return (data.data || [])
-      .filter((item) => item.citingPaper)
-      .map((item) => parsePaper(item.citingPaper!));
+    return {
+      papers: (data.data || [])
+        .filter((item) => item.citingPaper)
+        .map((item) => parsePaper(item.citingPaper!)),
+    };
   } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
     console.error('Semantic Scholar citations failed:', error);
-    return [];
+    return { papers: [], error: `Semantic Scholar citations failed: ${message}` };
   }
 }
 
@@ -487,7 +537,7 @@ export async function getCitations(
 export async function getReferences(
   paperId: string,
   limit: number = 100,
-): Promise<SemanticScholarPaper[]> {
+): Promise<PaperListResult> {
   try {
     const url = new URL(`${GRAPH_API_BASE}/paper/${encodeURIComponent(paperId)}/references`);
     url.searchParams.set('fields', CITATION_FIELDS);
@@ -498,19 +548,31 @@ export async function getReferences(
     });
 
     if (!response.ok) {
-      console.error(`Semantic Scholar references failed: ${response.status}`);
-      return [];
+      // Transient (429/5xx) → carry an error so the handler doesn't report it as
+      // `count: 0` (a genuine "no references"). Permanent 4xx → genuine empty. (D-017.)
+      const transient = response.status === 429 || response.status >= 500;
+      if (transient) {
+        console.error(`Semantic Scholar references failed: ${response.status}`);
+        return {
+          papers: [],
+          error: `Semantic Scholar references failed (HTTP ${response.status}); keyless S2 commonly rate-limits.`,
+        };
+      }
+      return { papers: [] };
     }
 
     const data = (await response.json()) as {
       data?: Array<{ citedPaper?: Record<string, unknown> }>;
     };
 
-    return (data.data || [])
-      .filter((item) => item.citedPaper)
-      .map((item) => parsePaper(item.citedPaper!));
+    return {
+      papers: (data.data || [])
+        .filter((item) => item.citedPaper)
+        .map((item) => parsePaper(item.citedPaper!)),
+    };
   } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
     console.error('Semantic Scholar references failed:', error);
-    return [];
+    return { papers: [], error: `Semantic Scholar references failed: ${message}` };
   }
 }

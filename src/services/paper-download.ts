@@ -57,6 +57,12 @@ export interface DownloadUnavailable {
   source: PdfSource;
   landingPageUrl?: string;
   pdfUrl?: string | null;
+  /**
+   * Set when "no PDF" is actually an UNCONFIRMED negative because an OA source
+   * failed transiently during resolution — a retryable outage, not a real "no OA
+   * PDF exists" (D-017).
+   */
+  upstreamUnavailable?: string;
 }
 
 export interface ServiceError {
@@ -309,7 +315,7 @@ export async function downloadPaper(params: {
     }
 
     // 2. Anchor metadata via S2, then run the full resolver chain — like get_pdf.
-    const s2Paper = await getSemanticScholarPaper(paperId);
+    const { paper: s2Paper, error: s2Error } = await getSemanticScholarPaper(paperId);
     if (s2Paper) {
       handled = true;
       const enriched = enrichWithPhilArchive(s2Paper);
@@ -336,6 +342,13 @@ export async function downloadPaper(params: {
         handled = true;
         resolution = await resolvePdf({ title });
       } else {
+        // No S2 record and no DOI/title to fall back on. If S2 failed TRANSIENTLY,
+        // this is a retryable outage, not a confident "paper not found" (D-017).
+        if (s2Error) {
+          return {
+            error: `Semantic Scholar was unavailable (${s2Error}) and no DOI/title was provided to fall back on — a retryable outage, NOT a confirmed "paper not found". Retry; keyless S2 commonly rate-limits.`,
+          };
+        }
         return {
           error: `Paper not found: ${paperId}. Provide a DOI, a known Semantic Scholar id, or a title.`,
         };
@@ -354,15 +367,23 @@ export async function downloadPaper(params: {
       return browserOnlyUnavailable(resolution.pdfUrl ?? undefined, meta.title, resolution);
     }
     if (!resolution.agentFetchable || !resolution.pdfUrl) {
+      // A transient outage must not be reported as a confident "no OA PDF found".
+      // Fold in s2Error: if S2 itself 429'd and we fell back to a DOI/title resolve
+      // that found nothing, the negative is still unproven — S2's own OA copy was
+      // never checked (D-017; review F-β). upstreamUnavailable (the OA chain) wins
+      // when both are present.
+      const outage = resolution.upstreamUnavailable ?? s2Error;
       return {
         unavailable: true,
-        message:
-          'No agent-fetchable open-access PDF was found via Semantic Scholar, Unpaywall, OpenAlex, or PhilArchive.' +
-          (resolution.landingPageUrl ? ' A landing page is available to open manually.' : ''),
+        message: outage
+          ? `Could not confirm open-access availability — an upstream source was unavailable (${outage}). This is NOT a confident "no OA PDF"; retry.`
+          : 'No agent-fetchable open-access PDF was found via Semantic Scholar, Unpaywall, OpenAlex, or PhilArchive.' +
+            (resolution.landingPageUrl ? ' A landing page is available to open manually.' : ''),
         agentFetchable: resolution.agentFetchable,
         source: resolution.source,
         landingPageUrl: resolution.landingPageUrl,
         pdfUrl: resolution.pdfUrl,
+        ...(outage ? { upstreamUnavailable: outage } : {}),
       };
     }
 
@@ -380,16 +401,26 @@ export async function downloadPaper(params: {
 function browserOnlyUnavailable(
   pdfUrl: string | undefined,
   _title?: string,
-  resolution?: { landingPageUrl?: string },
+  resolution?: { landingPageUrl?: string; upstreamUnavailable?: string },
 ): DownloadUnavailable {
+  // A transient OA outage during resolution rode in on the resolution: a browser-only
+  // PhilArchive fallback is NOT an agent-fetchable PDF, so carry the outage through so
+  // the handler marks it isError/retryable instead of a confirmed browser-only result
+  // (D-017; codex P2). browserOnlyUnavailable is also called with no resolution for a
+  // genuine PhilArchive-direct record, where there is no outage to carry.
+  const outage = resolution?.upstreamUnavailable;
   return {
     unavailable: true,
     message:
       'This PDF is on PhilArchive, which is browser-only: philarchive.org is behind Cloudflare for ' +
-      'automated clients, so the bytes cannot be fetched here. Open the URL in a browser to download it.',
+      'automated clients, so the bytes cannot be fetched here. Open the URL in a browser to download it.' +
+      (outage
+        ? ` Note: an OA source was unavailable (${outage}); a direct, agent-fetchable PDF may exist on retry.`
+        : ''),
     agentFetchable: false,
     source: 'philarchive',
     landingPageUrl: resolution?.landingPageUrl,
     pdfUrl: pdfUrl ?? null,
+    ...(outage ? { upstreamUnavailable: outage } : {}),
   };
 }

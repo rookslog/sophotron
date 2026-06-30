@@ -63,6 +63,27 @@ export interface OpenAlexSearchOptions {
 export interface OpenAlexSearchResult {
   works: OpenAlexWork[];
   total: number;
+  /** Set on ANY non-ok / network failure (so search handlers can surface it). */
+  error?: string;
+  /**
+   * Narrows `error` to the RETRYABLE subset (429 / 5xx / network). A permanent
+   * search 4xx (e.g. a malformed query) sets `error` but NOT `transient`, so PDF
+   * resolution must gate its `upstreamUnavailable` on `transient` — never dress a
+   * permanent search failure as a retryable outage (D-017). Unlike the single-item
+   * getters (where error-presence already == transient), search keeps `error`
+   * broad because a 4xx search failure is still worth surfacing to search callers.
+   */
+  transient?: boolean;
+}
+
+/**
+ * A single-work lookup outcome plus an optional transient-failure signal (D-017).
+ * `work: null` with no `error` is a genuine not-found (404); `work: null` WITH
+ * `error` is a retryable outage (429/5xx/network) the PDF chain must not collapse
+ * into "no PDF found".
+ */
+export interface OpenAlexWorkLookup {
+  work: OpenAlexWork | null;
   error?: string;
 }
 
@@ -157,6 +178,7 @@ export async function searchOpenAlex(
         works: [],
         total: 0,
         error: `OpenAlex API error: ${response.status} ${response.statusText}`,
+        transient: response.status === 429 || response.status >= 500,
       };
     }
 
@@ -169,14 +191,14 @@ export async function searchOpenAlex(
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Unknown error';
     console.error('OpenAlex search failed:', message);
-    return { works: [], total: 0, error: message };
+    return { works: [], total: 0, error: message, transient: true };
   }
 }
 
 /**
  * Get a single OpenAlex work by OpenAlex id (W...) or DOI (10.x / doi URL).
  */
-export async function getOpenAlexWork(idOrDoi: string): Promise<OpenAlexWork | null> {
+export async function getOpenAlexWork(idOrDoi: string): Promise<OpenAlexWorkLookup> {
   try {
     const trimmed = idOrDoi.trim();
     const isDoi = /^10\.\d{4,9}\//.test(trimmed) || /doi\.org\//i.test(trimmed);
@@ -192,14 +214,20 @@ export async function getOpenAlexWork(idOrDoi: string): Promise<OpenAlexWork | n
       headers: { Accept: 'application/json' },
     });
     if (!response.ok) {
-      if (response.status === 404) return null;
+      // 404 = genuine not-found. A TRANSIENT outage (429/5xx) must stay
+      // distinguishable so the PDF chain does not report it as "no PDF" (D-017).
+      if (response.status === 404) return { work: null };
+      const transient = response.status === 429 || response.status >= 500;
       console.error(`OpenAlex work fetch failed: ${response.status}`);
-      return null;
+      return transient
+        ? { work: null, error: `OpenAlex unavailable (HTTP ${response.status})` }
+        : { work: null };
     }
     const data = (await response.json()) as Record<string, any>;
-    return parseWork(data);
+    return { work: parseWork(data) };
   } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
     console.error('OpenAlex work fetch failed:', error);
-    return null;
+    return { work: null, error: `OpenAlex work fetch failed: ${message}` };
   }
 }

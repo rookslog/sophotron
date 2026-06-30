@@ -342,16 +342,24 @@ server.registerTool(
     }
 
     // Try Semantic Scholar
-    const s2Paper = await getSemanticScholarPaper(paper_id);
+    const { paper: s2Paper, error: s2Error } = await getSemanticScholarPaper(paper_id);
 
     if (!s2Paper) {
-      // S2 has no record. For a DOI, fall back to CrossRef for authoritative
-      // metadata (philosophy/humanities DOIs are often missing from S2) and
-      // resolve an open-access PDF via the chain.
+      // S2 has no record (or was unavailable). For a DOI, fall back to CrossRef for
+      // authoritative metadata (philosophy/humanities DOIs are often missing from S2)
+      // and resolve an open-access PDF via the chain — this also RECOVERS from a
+      // transient S2 outage whenever CrossRef is reachable.
       if (/^10\.\d{4,9}\//.test(paper_id)) {
         const cr = await getCrossRefWork(paper_id);
         if (cr) {
           const resolution = await resolvePdf({ doi: paper_id, title: cr.title });
+          // Surface an UNCONFIRMED-negative note only when no real PDF resolved: if
+          // EITHER S2 (the DOI lookup) or the OA chain failed transiently AND we still
+          // have no pdfUrl, the negative is unproven (D-017; codex P2 extends F-γ). A
+          // recovered direct PDF makes any S2 429 moot — no false warning then.
+          const crPdfOutage = resolution.pdfUrl
+            ? undefined
+            : (resolution.upstreamUnavailable ?? s2Error);
           const output = {
             paper: {
               id: cr.doi,
@@ -366,12 +374,34 @@ server.registerTool(
               pdfUrl: resolution.pdfUrl,
               pdfSource: resolution.source,
               agentFetchable: resolution.agentFetchable,
+              // The metadata resolved (via CrossRef), but if an upstream source hit a
+              // transient outage, pdfUrl:null / pdfSource:'none' is an UNCONFIRMED
+              // negative, not a confident "no PDF" — say so (D-017; review F-γ + codex P2).
+              // No isError: the paper lookup itself succeeded.
+              ...(crPdfOutage
+                ? {
+                    pdfNote: `Open-access availability could not be confirmed — an upstream source was unavailable (${crPdfOutage}); retry. pdfUrl/pdfSource reflect only what resolved.`,
+                  }
+                : {}),
               url: cr.url,
               source: 'crossref',
             },
           };
           return { content: [{ type: 'text', text: JSON.stringify(output, null, 2) }] };
         }
+      }
+      // Nothing recovered. If S2 failed TRANSIENTLY (vs a genuine 404), a rate-limit
+      // must not masquerade as "paper not found" — surface it as retryable (D-017).
+      if (s2Error) {
+        const output = {
+          paper_id,
+          unavailable: s2Error,
+          note: `Semantic Scholar was unavailable (${s2Error}) — this is NOT a claim that the paper does not exist. Retry; keyless S2 commonly rate-limits.`,
+        };
+        return {
+          content: [{ type: 'text', text: JSON.stringify(output, null, 2) }],
+          isError: true,
+        };
       }
       return {
         content: [{ type: 'text', text: `Paper not found: ${paper_id}` }],
@@ -419,17 +449,33 @@ server.registerTool(
     },
   },
   async ({ paper_id, limit }) => {
-    const citations = await getCitations(paper_id, limit ?? 50);
+    const result = await getCitations(paper_id, limit ?? 50);
+
+    // A transient S2 outage must not be reported as `count: 0` ("this paper has no
+    // citations") — surface it as retryable, mirroring get_related / search_papers
+    // (D-017, the F1–F6 follow-up).
+    if (result.error && result.papers.length === 0) {
+      const output = {
+        citations: [],
+        count: 0,
+        unavailable: result.error,
+        note: `Semantic Scholar was unavailable (${result.error}) — this is NOT a claim that the paper has no citations. Retry; keyless S2 commonly rate-limits.`,
+      };
+      return {
+        content: [{ type: 'text', text: JSON.stringify(output, null, 2) }],
+        isError: true,
+      };
+    }
 
     const output = {
-      citations: citations.map((p) => ({
+      citations: result.papers.map((p) => ({
         id: p.id,
         title: p.title,
         authors: p.authors,
         year: p.year,
         citationCount: p.citationCount,
       })),
-      count: citations.length,
+      count: result.papers.length,
     };
 
     return {
@@ -452,17 +498,32 @@ server.registerTool(
     },
   },
   async ({ paper_id, limit }) => {
-    const references = await getReferences(paper_id, limit ?? 50);
+    const result = await getReferences(paper_id, limit ?? 50);
+
+    // A transient S2 outage must not be reported as `count: 0` ("this paper cites
+    // nothing") — surface it as retryable, mirroring get_related (D-017).
+    if (result.error && result.papers.length === 0) {
+      const output = {
+        references: [],
+        count: 0,
+        unavailable: result.error,
+        note: `Semantic Scholar was unavailable (${result.error}) — this is NOT a claim that the paper has no references. Retry; keyless S2 commonly rate-limits.`,
+      };
+      return {
+        content: [{ type: 'text', text: JSON.stringify(output, null, 2) }],
+        isError: true,
+      };
+    }
 
     const output = {
-      references: references.map((p) => ({
+      references: result.papers.map((p) => ({
         id: p.id,
         title: p.title,
         authors: p.authors,
         year: p.year,
         citationCount: p.citationCount,
       })),
-      count: references.length,
+      count: result.papers.length,
     };
 
     return {
@@ -600,20 +661,66 @@ server.registerTool(
 
     // Anchor metadata via S2 (DOI, title, S2 open-access PDF), then run the full
     // open-access resolver chain: S2 -> Unpaywall -> OpenAlex -> PhilArchive.
-    const s2Paper = await getSemanticScholarPaper(paper_id);
+    const { paper: s2Paper, error: s2Error } = await getSemanticScholarPaper(paper_id);
 
     if (!s2Paper) {
-      // No S2 record. If the id looks like a DOI, still try OA resolution by DOI.
+      // No S2 record (or S2 was unavailable). If the id looks like a DOI, still try
+      // OA resolution by DOI — recovers a PDF even when S2 itself 429'd.
       const looksLikeDoi = /^10\.\d{4,9}\//.test(paper_id);
+      let doiResolution: Awaited<ReturnType<typeof resolvePdf>> | undefined;
       if (looksLikeDoi) {
-        const resolution = await resolvePdf({ doi: paper_id });
-        if (resolution.pdfUrl || resolution.landingPageUrl) {
+        doiResolution = await resolvePdf({ doi: paper_id });
+        if (doiResolution.pdfUrl || doiResolution.landingPageUrl) {
+          // If we recovered only a landing page (no direct PDF), the "no direct PDF"
+          // half is UNPROVEN whenever an upstream source was unavailable — S2 (its
+          // openAccessPdf went unchecked when S2 429'd) OR the OA chain (the resolver
+          // carries upstreamUnavailable through landing-only results). Flag it so a
+          // landing page isn't mistaken for the confirmed best (D-017; codex P2). A real
+          // pdfUrl makes any outage moot — no note then.
+          const landingOnlyOutage = !doiResolution.pdfUrl
+            ? (s2Error ?? doiResolution.upstreamUnavailable)
+            : undefined;
           return {
             content: [
-              { type: 'text', text: JSON.stringify({ ...resolution, paperId: paper_id }, null, 2) },
+              {
+                type: 'text',
+                text: JSON.stringify(
+                  {
+                    ...doiResolution,
+                    paperId: paper_id,
+                    ...(landingOnlyOutage
+                      ? {
+                          unavailable: landingOnlyOutage,
+                          note: `Resolved a landing page, but an upstream source was unavailable (${landingOnlyOutage}) so a direct PDF could not be confirmed — retry for a possible direct link.`,
+                        }
+                      : {}),
+                  },
+                  null,
+                  2,
+                ),
+              },
             ],
+            // A landing-page-only result with an unconfirmed direct-PDF negative is
+            // retryable — surface isError so clients don't cache it as a confirmed PDF
+            // lookup, consistent with the main get_pdf path (D-017; codex P2).
+            ...(landingOnlyOutage ? { isError: true } : {}),
           };
         }
+      }
+      // Nothing recovered. If an upstream source failed TRANSIENTLY (S2 here, plus
+      // the OA chain once Tier 2 threads it through), this is a retryable outage,
+      // NOT a confident "paper not found" (D-017).
+      const upstreamError = s2Error ?? doiResolution?.upstreamUnavailable;
+      if (upstreamError) {
+        const output = {
+          paperId: paper_id,
+          unavailable: upstreamError,
+          note: `An upstream source was unavailable (${upstreamError}) — this is NOT a confident "not found / no PDF". Retry; keyless S2 commonly rate-limits.`,
+        };
+        return {
+          content: [{ type: 'text', text: JSON.stringify(output, null, 2) }],
+          isError: true,
+        };
       }
       return {
         content: [{ type: 'text', text: `Paper not found: ${paper_id}` }],
@@ -630,11 +737,15 @@ server.registerTool(
       philarchiveConfidence: enriched.philarchive?.matchConfidence,
     });
 
+    // A transient OA-source outage during resolution must not be reported as a
+    // confident "no open access PDF found" (D-017) — say it's unconfirmed/retryable.
     const note =
       resolution.source === 'philarchive'
         ? 'PhilArchive URL is best-effort and may require opening in a browser (philarchive.org is behind Cloudflare for automated clients).'
         : resolution.source === 'none'
-          ? 'No open access PDF found via Semantic Scholar, Unpaywall, OpenAlex, or PhilArchive.'
+          ? resolution.upstreamUnavailable
+            ? `Could not confirm open-access availability — an OA source was unavailable (${resolution.upstreamUnavailable}). This is NOT a confident "no PDF"; retry.`
+            : 'No open access PDF found via Semantic Scholar, Unpaywall, OpenAlex, or PhilArchive.'
           : undefined;
 
     return {
@@ -652,6 +763,9 @@ server.registerTool(
               doi: s2Paper.doi,
               title: s2Paper.title,
               note,
+              ...(resolution.upstreamUnavailable
+                ? { unavailable: resolution.upstreamUnavailable }
+                : {}),
               philarchiveMatch: enriched.philarchive
                 ? {
                     id: enriched.philarchive.id,
@@ -665,6 +779,7 @@ server.registerTool(
           ),
         },
       ],
+      ...(resolution.upstreamUnavailable ? { isError: true } : {}),
     };
   },
 );
@@ -1071,7 +1186,7 @@ server.registerTool(
     // Resolve metadata: Semantic Scholar first (also yields the canonical S2 id
     // used to seed recommendations), then CrossRef for a bare DOI S2 lacks.
     // Normalize DOIs to S2's canonical `DOI:<doi>` form for the lookup.
-    const s2 = await getSemanticScholarPaper(toS2PaperId(paper_id));
+    const { paper: s2, error: s2Error } = await getSemanticScholarPaper(toS2PaperId(paper_id));
     if (s2) {
       entry.s2Id = s2.id;
       entry.doi = s2.doi;
@@ -1133,10 +1248,17 @@ server.registerTool(
       librarySize: lib.entries.length,
       ...(entry.s2Id
         ? {}
-        : {
-            warning:
-              'No Semantic Scholar id resolved, so this paper is a weak seed for `recommend`. It is still saved.',
-          }),
+        : s2Error
+          ? {
+              // S2 was unavailable (429/5xx/network) — the S2 id is UNKNOWN, not
+              // absent. Re-adding once S2 is reachable will resolve it. A transient
+              // outage must not be reported as a permanent "no S2 id" gap (D-017).
+              warning: `Semantic Scholar was unavailable (${s2Error}), so no S2 id was resolved — saved, but a WEAK seed for \`recommend\` until you re-add it (which will resolve the id). Retryable outage, not a permanent gap; keyless S2 commonly rate-limits.`,
+            }
+          : {
+              warning:
+                'No Semantic Scholar id resolved, so this paper is a weak seed for `recommend`. It is still saved.',
+            }),
     };
 
     return { content: [{ type: 'text', text: JSON.stringify(output, null, 2) }] };
@@ -1213,7 +1335,11 @@ server.registerTool(
   },
   async ({ paper_id, title }) => {
     const result = await downloadPaper({ paperId: paper_id, title });
-    const isError = 'error' in result;
+    // A retryable upstream outage (upstreamUnavailable) must surface as isError too,
+    // not just a hard {error}: otherwise download_paper returns a 503-driven "no PDF"
+    // as a SUCCESS that a client caches like a genuine negative (D-017; codex P2).
+    // Matches get_pdf/get_paper, which also treat upstreamUnavailable as retryable.
+    const isError = 'error' in result || 'upstreamUnavailable' in result;
     return {
       content: [{ type: 'text', text: JSON.stringify(result, null, 2) }],
       ...(isError ? { isError: true } : {}),
@@ -1327,8 +1453,25 @@ server.registerTool(
     }
     for (const s of seeds) exclude.add(s);
 
-    const recs = await getRecommendationsFromLists(seeds, [], limit ?? 20);
-    const fresh = recs.filter(
+    const recsResult = await getRecommendationsFromLists(seeds, [], limit ?? 20);
+
+    // A transient S2 (recommendations) outage must not be reported as "no
+    // recommendations" — surface it as retryable, mirroring get_related (D-017).
+    if (recsResult.error && recsResult.papers.length === 0) {
+      const output = {
+        basedOn: basis,
+        recommendations: [],
+        count: 0,
+        unavailable: recsResult.error,
+        note: `Semantic Scholar (recommendations) was unavailable (${recsResult.error}) — this is NOT a claim that there is nothing to recommend from your library. Retry; keyless S2 commonly rate-limits.`,
+      };
+      return {
+        content: [{ type: 'text', text: JSON.stringify(output, null, 2) }],
+        isError: true,
+      };
+    }
+
+    const fresh = recsResult.papers.filter(
       (p) => !exclude.has(p.id) && !(p.doi && exclude.has(p.doi.toLowerCase())),
     );
 
@@ -1348,7 +1491,9 @@ server.registerTool(
       })),
       ...(fresh.length === 0
         ? {
-            hint: 'No recommendations returned. Semantic Scholar may be rate-limited without an API key (set SEMANTIC_SCHOLAR_API_KEY), or the seed ids were not recognized.',
+            // Genuine empty: a transient outage would have diverted above, so this
+            // is NOT a rate-limit — the seed ids simply yielded nothing (D-017).
+            hint: 'No recommendations returned — Semantic Scholar was reachable, so this is a genuine empty (the seed ids may not be recognized, or all candidates were already in your library), not a rate-limit.',
           }
         : {}),
     };

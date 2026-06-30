@@ -107,7 +107,7 @@ describe('openalex.ts', () => {
       expect(url).toContain('to_publication_date:2022-12-31');
     });
 
-    it('returns an error object on API failure', async () => {
+    it('returns an error object flagged transient on a 5xx failure', async () => {
       mockFetch.mockResolvedValueOnce({
         ok: false,
         status: 500,
@@ -117,6 +117,29 @@ describe('openalex.ts', () => {
       const result = await searchOpenAlex({ query: 'q' });
       expect(result.works).toEqual([]);
       expect(result.error).toContain('500');
+      expect(result.transient).toBe(true);
+    });
+
+    it('flags a permanent 4xx as error-but-NOT-transient', async () => {
+      // `error` stays set (search callers surface it) but `transient` is false so PDF
+      // resolution does not treat a permanent search failure as retryable (D-017, F-α).
+      mockFetch.mockResolvedValueOnce({
+        ok: false,
+        status: 400,
+        statusText: 'Bad Request',
+        headers: { get: () => null },
+      });
+      const result = await searchOpenAlex({ query: 'q' });
+      expect(result.error).toContain('400');
+      expect(result.transient).toBe(false);
+    });
+
+    it('flags a network failure as transient', async () => {
+      mockFetch.mockRejectedValueOnce(new Error('Network down'));
+      const result = await searchOpenAlex({ query: 'q' });
+      expect(result.works).toEqual([]);
+      expect(result.error).toContain('Network down');
+      expect(result.transient).toBe(true);
     });
 
     it('passes mailto when OPENALEX_EMAIL is set', async () => {
@@ -132,19 +155,45 @@ describe('openalex.ts', () => {
   describe('getOpenAlexWork', () => {
     it('resolves by DOI using the doi: path', async () => {
       mockFetch.mockResolvedValueOnce(ok(SAMPLE_WORK));
-      const w = await getOpenAlexWork('10.1007/s11019-014-9560-2');
+      const { work, error } = await getOpenAlexWork('10.1007/s11019-014-9560-2');
       expect(String(mockFetch.mock.calls[0][0])).toContain('works/doi:10.1007/s11019-014-9560-2');
-      expect(w?.id).toBe('W123');
+      expect(work?.id).toBe('W123');
+      expect(error).toBeUndefined();
     });
 
-    it('returns null on 404', async () => {
+    it('returns a genuine null (no error) on 404', async () => {
       mockFetch.mockResolvedValueOnce({
         ok: false,
         status: 404,
         statusText: 'NF',
         headers: { get: () => null },
       });
-      expect(await getOpenAlexWork('W404')).toBeNull();
+      const { work, error } = await getOpenAlexWork('W404');
+      // 404 is a real not-found — it must not carry the retryable `error` channel.
+      expect(work).toBeNull();
+      expect(error).toBeUndefined();
+    });
+
+    it('carries an error (not a bare null) on a transient 5xx outage', async () => {
+      // A retryable OpenAlex outage must stay distinguishable so the PDF chain does
+      // not report it as a confident "no open-access PDF" (D-017). 500 is not in
+      // fetchWithRetry's retry set, so it returns immediately (no backoff).
+      mockFetch.mockResolvedValue({
+        ok: false,
+        status: 500,
+        statusText: 'err',
+        headers: { get: () => null },
+      });
+      const { work, error } = await getOpenAlexWork('W500');
+      expect(work).toBeNull();
+      expect(error).toMatch(/HTTP 500/);
+    });
+
+    it('carries an error on a network failure', async () => {
+      mockFetch.mockRejectedValueOnce(new Error('Network down'));
+      const { work, error } = await getOpenAlexWork('W1');
+      expect(work).toBeNull();
+      expect(error).toContain('Network down');
     });
   });
 });

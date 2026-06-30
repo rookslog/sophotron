@@ -195,9 +195,10 @@ describe('semantic-scholar.ts', () => {
         }),
       });
 
-      const paper = await getSemanticScholarPaper('abc123');
+      const { paper, error } = await getSemanticScholarPaper('abc123');
 
       expect(paper).toBeDefined();
+      expect(error).toBeUndefined();
       expect(paper?.id).toBe('abc123');
       expect(paper?.citationCount).toBe(100);
       expect(paper?.influentialCitationCount).toBe(10);
@@ -218,23 +219,58 @@ describe('semantic-scholar.ts', () => {
       expect(callUrl).toContain('fields=');
     });
 
-    it('should return null for non-existent paper (404)', async () => {
+    it('should return a genuine null (no error) for a non-existent paper (404)', async () => {
       mockFetch.mockResolvedValueOnce({
         ok: false,
         status: 404,
       });
 
-      const paper = await getSemanticScholarPaper('nonexistent');
+      const { paper, error } = await getSemanticScholarPaper('nonexistent');
 
+      // 404 is a real not-found, NOT a retryable outage — it must not carry `error`.
       expect(paper).toBeNull();
+      expect(error).toBeUndefined();
     });
 
-    it('should return null on network error', async () => {
-      mockFetch.mockRejectedValueOnce(new Error('Network error'));
+    it('should carry an error (not a bare null) on a transient 429 outage', async () => {
+      // A rate-limit must stay distinguishable from a genuine 404 so get_paper does
+      // not report "paper not found" for what is actually a retryable outage (D-017).
+      vi.useFakeTimers();
+      mockFetch.mockResolvedValue({
+        ok: false,
+        status: 429,
+        statusText: 'Too Many Requests',
+        headers: { get: () => null },
+      });
 
-      const paper = await getSemanticScholarPaper('abc123');
+      const promise = getSemanticScholarPaper('abc123');
+      await vi.runAllTimersAsync();
+      const { paper, error } = await promise;
+      vi.useRealTimers();
 
       expect(paper).toBeNull();
+      expect(error).toMatch(/HTTP 429/);
+    });
+
+    it('should carry an error on a transient 5xx outage', async () => {
+      // 500 is treated as transient/retryable by the adapter but is NOT in
+      // fetchWithRetry's retry set ([429,502,503,504]), so it returns immediately
+      // (no backoff) — same trick the getRelatedPapers 5xx test uses.
+      mockFetch.mockResolvedValue({ ok: false, status: 500 });
+
+      const { paper, error } = await getSemanticScholarPaper('abc123');
+
+      expect(paper).toBeNull();
+      expect(error).toMatch(/HTTP 500/);
+    });
+
+    it('should carry an error on a network failure (not a genuine null)', async () => {
+      mockFetch.mockRejectedValueOnce(new Error('Network error'));
+
+      const { paper, error } = await getSemanticScholarPaper('abc123');
+
+      expect(paper).toBeNull();
+      expect(error).toContain('Network error');
     });
   });
 
@@ -335,11 +371,12 @@ describe('semantic-scholar.ts', () => {
         }),
       });
 
-      const citations = await getCitations('abc123');
+      const { papers, error } = await getCitations('abc123');
 
-      expect(citations).toHaveLength(1);
-      expect(citations[0].id).toBe('citing1');
-      expect(citations[0].title).toBe('Citing Paper 1');
+      expect(error).toBeUndefined();
+      expect(papers).toHaveLength(1);
+      expect(papers[0].id).toBe('citing1');
+      expect(papers[0].title).toBe('Citing Paper 1');
     });
 
     it('should call citations API endpoint', async () => {
@@ -353,6 +390,51 @@ describe('semantic-scholar.ts', () => {
       const callUrl = mockFetch.mock.calls[0][0];
       expect(callUrl).toContain('api.semanticscholar.org/graph/v1/paper/abc123/citations');
       expect(callUrl).toContain('limit=50');
+    });
+
+    it('should carry an error (not a bare empty list) on a transient 429 outage', async () => {
+      // A rate-limit must not be reported by get_citations as `count: 0` (a genuine
+      // "no citations"). fetchWithRetry retries 429; fake timers skip the backoff.
+      vi.useFakeTimers();
+      mockFetch.mockResolvedValue({
+        ok: false,
+        status: 429,
+        statusText: 'Too Many Requests',
+        headers: { get: () => null },
+      });
+
+      const promise = getCitations('abc123');
+      await vi.runAllTimersAsync();
+      const { papers, error } = await promise;
+      vi.useRealTimers();
+
+      expect(papers).toEqual([]);
+      expect(error).toMatch(/HTTP 429/);
+    });
+
+    it('should NOT carry an error on a permanent 4xx (genuine empty)', async () => {
+      mockFetch.mockResolvedValue({ ok: false, status: 404 });
+
+      const { papers, error } = await getCitations('abc123');
+
+      expect(papers).toEqual([]);
+      expect(error).toBeUndefined();
+    });
+
+    it('should carry an error on a transient 5xx outage', async () => {
+      // 500 is transient by the predicate but not in fetchWithRetry's retry set, so
+      // it returns immediately (no backoff).
+      mockFetch.mockResolvedValue({ ok: false, status: 500 });
+      const { papers, error } = await getCitations('abc123');
+      expect(papers).toEqual([]);
+      expect(error).toMatch(/HTTP 500/);
+    });
+
+    it('should carry an error on a network failure (catch branch)', async () => {
+      mockFetch.mockRejectedValueOnce(new Error('Network down'));
+      const { papers, error } = await getCitations('abc123');
+      expect(papers).toEqual([]);
+      expect(error).toContain('Network down');
     });
   });
 
@@ -374,11 +456,12 @@ describe('semantic-scholar.ts', () => {
         }),
       });
 
-      const references = await getReferences('abc123');
+      const { papers, error } = await getReferences('abc123');
 
-      expect(references).toHaveLength(1);
-      expect(references[0].id).toBe('ref1');
-      expect(references[0].title).toBe('Referenced Paper 1');
+      expect(error).toBeUndefined();
+      expect(papers).toHaveLength(1);
+      expect(papers[0].id).toBe('ref1');
+      expect(papers[0].title).toBe('Referenced Paper 1');
     });
 
     it('should call references API endpoint', async () => {
@@ -392,6 +475,50 @@ describe('semantic-scholar.ts', () => {
       const callUrl = mockFetch.mock.calls[0][0];
       expect(callUrl).toContain('api.semanticscholar.org/graph/v1/paper/abc123/references');
       expect(callUrl).toContain('limit=50');
+    });
+
+    it('should carry an error (not a bare empty list) on a transient 429 outage', async () => {
+      // A rate-limit must not be reported by get_references as `count: 0`.
+      vi.useFakeTimers();
+      mockFetch.mockResolvedValue({
+        ok: false,
+        status: 429,
+        statusText: 'Too Many Requests',
+        headers: { get: () => null },
+      });
+
+      const promise = getReferences('abc123');
+      await vi.runAllTimersAsync();
+      const { papers, error } = await promise;
+      vi.useRealTimers();
+
+      expect(papers).toEqual([]);
+      expect(error).toMatch(/HTTP 429/);
+    });
+
+    it('should NOT carry an error on a permanent 4xx (genuine empty)', async () => {
+      mockFetch.mockResolvedValue({ ok: false, status: 404 });
+
+      const { papers, error } = await getReferences('abc123');
+
+      expect(papers).toEqual([]);
+      expect(error).toBeUndefined();
+    });
+
+    it('should carry an error on a transient 5xx outage', async () => {
+      // 500 is transient by the predicate but not in fetchWithRetry's retry set, so
+      // it returns immediately (no backoff).
+      mockFetch.mockResolvedValue({ ok: false, status: 500 });
+      const { papers, error } = await getReferences('abc123');
+      expect(papers).toEqual([]);
+      expect(error).toMatch(/HTTP 500/);
+    });
+
+    it('should carry an error on a network failure (catch branch)', async () => {
+      mockFetch.mockRejectedValueOnce(new Error('Network down'));
+      const { papers, error } = await getReferences('abc123');
+      expect(papers).toEqual([]);
+      expect(error).toContain('Network down');
     });
   });
 });
@@ -432,24 +559,36 @@ describe('getRecommendationsFromLists', () => {
     const body = JSON.parse(init.body as string);
     expect(body.positivePaperIds).toEqual(['seedA', 'seedB']);
     expect(body.negativePaperIds).toEqual([]);
-    expect(result).toHaveLength(1);
-    expect(result[0].id).toBe('rec1');
-    expect(result[0].doi).toBe('10.1234/rec1');
-    expect(result[0].openAccessPdfUrl).toBe('https://example.com/rec1.pdf');
+    expect(result.error).toBeUndefined();
+    expect(result.papers).toHaveLength(1);
+    expect(result.papers[0].id).toBe('rec1');
+    expect(result.papers[0].doi).toBe('10.1234/rec1');
+    expect(result.papers[0].openAccessPdfUrl).toBe('https://example.com/rec1.pdf');
   });
 
-  it('returns [] for an empty seed list without calling the API', async () => {
+  it('returns {papers:[]} for an empty seed list without calling the API', async () => {
     const result = await getRecommendationsFromLists([], [], 5);
-    expect(result).toEqual([]);
+    expect(result.papers).toEqual([]);
+    expect(result.error).toBeUndefined();
     expect(mockFetch).not.toHaveBeenCalled();
   });
 
-  it('returns [] on a non-ok response', async () => {
-    // 404 is non-retryable, so this exercises the `!response.ok` branch directly
-    // (a real keyless 429 would back off/retry — covered by the search tests).
+  it('returns a genuine empty (no error) on a permanent 4xx', async () => {
+    // 404 is non-retryable → genuine empty; `recommend` must NOT report it as a
+    // rate-limit. (A real keyless 429 would back off/retry — covered elsewhere.)
     mockFetch.mockResolvedValue({ ok: false, status: 404 });
     const result = await getRecommendationsFromLists(['seedA'], [], 5);
-    expect(result).toEqual([]);
+    expect(result.papers).toEqual([]);
+    expect(result.error).toBeUndefined();
+  });
+
+  it('carries an error (not a bare empty) on a transient 5xx outage', async () => {
+    // A rate-limit/outage must not be reported by `recommend` as "no recommendations"
+    // (D-017, review F-δ). 500 is transient but returns immediately (no backoff).
+    mockFetch.mockResolvedValue({ ok: false, status: 500 });
+    const result = await getRecommendationsFromLists(['seedA'], [], 5);
+    expect(result.papers).toEqual([]);
+    expect(result.error).toMatch(/HTTP 500/);
   });
 });
 
@@ -524,7 +663,7 @@ describe('s2Fetch retry throttling', () => {
       return { ok: true, json: async () => ({ paperId: 'x', title: 'X' }) };
     });
 
-    const paper = await getSemanticScholarPaper('x');
+    const { paper } = await getSemanticScholarPaper('x');
 
     expect(paper?.id).toBe('x');
     expect(callTimes).toHaveLength(2); // initial 503 + one retry
