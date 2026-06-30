@@ -5,9 +5,25 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
+  pull_request_review:
+    types: [submitted, dismissed]
+  issue_comment:
+    types: [created]
+
+permissions:
+  contents: read
+  pull-requests: read
+
+# Collapse redundant in-flight runs per (workflow, event, PR/ref): a new push or codex
+# comment supersedes an older run on the same head instead of racing it. Keyed on event_name
+# so a pull_request run and an issue_comment run on the same PR don't cancel each other.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.event.issue.number || github.ref }}
+  cancel-in-progress: true
 
 jobs:
   build-and-test:
+    if: ${{ github.event_name == 'push' || github.event_name == 'pull_request' }}
     runs-on: ubuntu-latest
     strategy:
       matrix:
@@ -42,3 +58,86 @@ jobs:
         run: node scripts/smoke-test.mjs
         # Smoke test is resilient to live-API rate limits; the local-cache and
         # handshake assertions are what gate CI.
+
+  # Stdlib-Python unit tests for the CI tooling under tools/ (no pip deps).
+  tooling-tests:
+    name: tooling tests
+    if: ${{ github.event_name == 'push' || github.event_name == 'pull_request' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+
+      - name: Run tools unit tests
+        run: python3 -m unittest discover -s tools -p 'test_*.py' -v
+
+  # Advisory gate: requires a commit-bound Codex *bot* review at the current PR head, with
+  # latest-review-wins (a newer head-bound CHANGES_REQUESTED vetoes an older pass). Stays red
+  # until Codex reviews head; NOT a required check yet (promote in branch protection once
+  # trusted). Reactions never satisfy it — see docs/governance/review-protocol.md.
+  codex-review:
+    name: codex review
+    if: github.event_name == 'pull_request' || github.event_name == 'pull_request_review'
+    runs-on: ubuntu-latest
+    # issues:read is required for the GraphQL pullRequest.reactions query (GitHub gates
+    # PR reaction reads behind Issues read). Scoped per-job so build/test jobs stay narrower.
+    permissions:
+      contents: read
+      issues: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+
+      - name: Require Codex review at head
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          CODEX_REVIEWER_LOGIN: chatgpt-codex-connector
+        run: python3 tools/check_codex_review.py
+
+  # When Codex posts its review comment, re-run the stale red `codex review` job so it
+  # flips green without a human push.
+  codex-review-refresh:
+    name: refresh codex review
+    if: >-
+      github.event_name == 'issue_comment' &&
+      github.event.issue.pull_request &&
+      (
+        github.event.comment.user.login == 'chatgpt-codex-connector' ||
+        github.event.comment.user.login == 'chatgpt-codex-connector[bot]'
+      ) &&
+      contains(github.event.comment.body, 'Codex Review:')
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+      contents: read
+      issues: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+
+      - name: Refresh stale Codex review check
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.issue.number }}
+          CODEX_REVIEWER_LOGIN: chatgpt-codex-connector
+          CODEX_REVIEW_WORKFLOW_ID: ci.yml
+          CODEX_REVIEW_JOB_NAME: codex review
+        run: python3 tools/refresh_codex_review_check.py

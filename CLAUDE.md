@@ -33,6 +33,7 @@ npm run build        # tsc -p tsconfig.build.json  (dist excludes tests/experime
 npm run typecheck    # tsc --noEmit  (full)
 npm test             # vitest; SKIP_INTEGRATION=true for unit-only (fast)
 npm run smoke        # MCP stdio smoke test — handshake + tools/list + live calls
+python3 -m unittest discover -s tools -p 'test_*.py'  # CI tooling (codex-review gate); stdlib, no pip deps
 ```
 
 A change isn't done until **`npm run format:check` + build + typecheck + `SKIP_INTEGRATION=true npm test` + `npm run smoke` all pass.** `format:check` is listed first because CI gates on it too: code that builds/typechecks/tests/smokes clean will still fail CI on a Prettier diff — run `npm run format` before pushing. The smoke test (`scripts/smoke-test.mjs`) is the closest thing to "does the server actually work for a client" and runs in CI.
