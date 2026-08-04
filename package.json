@@ -39,7 +39,7 @@
     "dotenv": "^17.4.2",
     "fast-xml-parser": "^5.10.1",
     "fastest-levenshtein": "^1.0.16",
-    "unpdf": "^1.6.2",
+    "unpdf": "^1.8.0",
     "zod": "^4.4.3"
   },
   "devDependencies": {

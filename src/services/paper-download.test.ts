@@ -11,8 +11,17 @@ import os from 'node:os';
 import path from 'node:path';
 
 // Mock unpdf BEFORE importing the module under test.
+//
+// The proxy carries `loadingTask.destroy` because that is the teardown handle
+// unpdf 1.8 exposes (1.8 dropped `pdf.destroy`). Mocking a bare `{ numPages }`
+// would make BOTH the old `pdf.destroy?.()` and the new
+// `pdf.loadingTask?.destroy?.()` no-ops against optional chaining, so the suite
+// would pass either way and give the teardown line no warrant at all.
 vi.mock('unpdf', () => ({
-  getDocumentProxy: vi.fn(async () => ({ numPages: 1 })),
+  getDocumentProxy: vi.fn(async () => ({
+    numPages: 1,
+    loadingTask: { destroy: vi.fn(async () => undefined) },
+  })),
   extractText: vi.fn(async () => ({
     totalPages: 1,
     text: 'EXTRACTED BODY TEXT ' + 'x'.repeat(200),
@@ -42,10 +51,25 @@ import {
   downloadPaper,
 } from './paper-download.js';
 import { resolvePdf } from './pdf-resolver.js';
+import { getDocumentProxy, extractText } from 'unpdf';
 import { getSemanticScholarPaper } from '../adapters/semantic-scholar.js';
 
 const mockResolve = vi.mocked(resolvePdf);
 const mockS2 = vi.mocked(getSemanticScholarPaper);
+const mockGetDocumentProxy = vi.mocked(getDocumentProxy);
+const mockExtractText = vi.mocked(extractText);
+
+/**
+ * The teardown spy from the Nth `getDocumentProxy` call of the current test.
+ * Reaching through `mock.results` keeps each call's spy distinct, so "was this
+ * document released" is answered per-document rather than globally.
+ */
+async function destroySpyForCall(index = 0) {
+  const proxy = (await mockGetDocumentProxy.mock.results[index]!.value) as unknown as {
+    loadingTask: { destroy: ReturnType<typeof vi.fn> };
+  };
+  return proxy.loadingTask.destroy;
+}
 
 function mockPdfFetch(bytes = new Uint8Array([0x25, 0x50, 0x44, 0x46])) {
   global.fetch = vi.fn(async () => ({
@@ -157,6 +181,42 @@ describe('fetchAndStorePdf + readStoredPaper (a)', () => {
     })) as unknown as typeof fetch;
     const result = await fetchAndStorePdf('https://example.org/missing.pdf', 'nope', {}, TMP_DIR);
     expect('error' in result).toBe(true);
+  });
+
+  // Teardown: this long-running MCP process downloads many papers, so every
+  // document must be released whether extraction succeeded or blew up. unpdf
+  // 1.8 moved the handle from `pdf.destroy` to `pdf.loadingTask.destroy`.
+  it('releases the PDF document after a successful extraction', async () => {
+    mockPdfFetch();
+    const result = await fetchAndStorePdf(
+      'https://example.org/teardown-ok.pdf',
+      'teardown-ok',
+      {},
+      TMP_DIR,
+    );
+    expect('error' in result).toBe(false);
+
+    const destroy = await destroySpyForCall();
+    expect(destroy).toHaveBeenCalledTimes(1);
+  });
+
+  it('releases the PDF document even when extraction throws (the finally path)', async () => {
+    mockPdfFetch();
+    mockExtractText.mockRejectedValueOnce(new Error('Invalid PDF structure'));
+
+    const result = await fetchAndStorePdf(
+      'https://example.org/teardown-throw.pdf',
+      'teardown-throw',
+      {},
+      TMP_DIR,
+    );
+
+    // The service still degrades gracefully rather than throwing to the caller.
+    expect('error' in result).toBe(true);
+    if ('error' in result) expect(result.error).toContain('Invalid PDF structure');
+
+    const destroy = await destroySpyForCall();
+    expect(destroy).toHaveBeenCalledTimes(1);
   });
 });
 

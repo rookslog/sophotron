@@ -20,6 +20,11 @@
  * stdout — that is the MCP transport), and returned as a typed `{ error }`.
  */
 
+// MUST precede the `unpdf` import: static ESM evaluates imports in declaration
+// order, and unpdf 1.8's pdf.js needs `Math.sumPrecise` defined at call time or
+// it silently drops glyphs from extracted text. See the module's header.
+import '../utils/sum-precise-polyfill.js';
+
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -211,8 +216,9 @@ export async function fetchAndStorePdf(
       body = Array.isArray(text) ? text.join('\n') : (text ?? '');
     } finally {
       // Release the PDF.js document so workers/caches don't accumulate across
-      // many downloads in this long-running MCP process.
-      await pdf.destroy?.();
+      // many downloads in this long-running MCP process. unpdf ≥1.7 exposes
+      // teardown via loadingTask rather than a destroy() on the proxy itself.
+      await pdf.loadingTask?.destroy?.();
     }
 
     const markdown = buildHeader(slug, meta) + body;
