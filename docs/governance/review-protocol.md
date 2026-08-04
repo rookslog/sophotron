@@ -5,6 +5,11 @@ actionable review comment before merge. Two parts: the **gate** (tooling) and th
 discipline** (the `pr-review-journal` skill). Adapted from `loganrooks/lectern`; this version is
 deliberately thinner — it leans on the installed skill instead of re-stating a triage vocabulary.
 
+> **Scope for external contributors:** everything below is maintainer-side automation and
+> discipline. You do not need the `pr-review-journal` skill or Codex access to contribute — CI
+> plus maintainer review is the bar for your PR, and the `codex review` check is advisory: a red
+> there does not block or discredit your change.
+
 ## 1. The gate (`tools/check_codex_review.py`)
 
 CI job `codex review` passes **only** when, at the **current PR head SHA**, there is a
@@ -37,7 +42,9 @@ When Codex later posts its review comment, the `refresh codex review` job re-run
 reviewed; honoring it would silently break the gate's one guarantee. The taxonomy *reports* a
 reaction (`REACTION_ONLY`) so you know Codex engaged — it does not *honor* it.
 
-Reaction semantics, by warrant (verified 2026-06-21):
+Reaction semantics, by warrant (verified 2026-06-21). The bracket tags grade each claim's
+evidence: **CONFIRMED** = stated by an official source; **INFERRED** = our reading, not stated;
+**REPORTED** = secondhand, unofficial:
 
 - 👀 **eyes = review acknowledged / in progress** — what the source actually states is that Codex
   *reacts (👀) then posts a review*: **[CONFIRMED, official]** OpenAI docs,

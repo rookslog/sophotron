@@ -25,4 +25,4 @@ e.g. `get_pdf`, `search_papers`, `npm run smoke`, the MCP client you're using.
 **Diagnostics**
 Output of `npm run check-key` (it never prints your key) and any stderr from the server.
 
-> Note: external access changes over time — if a source 403s, re-check `DIAGNOSIS.md`'s live-API table before filing.
+> Note: external access changes over time — if a source 403s, run `npm run check-key` and see "Live-access reality" in CLAUDE.md before filing.

@@ -43,10 +43,10 @@ npx @anthropic-ai/mcpb pack    # produces sophotron.mcpb from manifest.json
 
 Install the resulting `.mcpb` in Claude Desktop/Cowork. `manifest.json` exposes optional `user_config` for the Semantic Scholar key and a polite-pool email.
 
-> If a maintained MCPB template exists in the agentic-harness lab (`setup/arxiv-mcpb/`), reconcile `manifest.json` against it before publishing the bundle.
+> Before publishing the bundle, check `manifest.json` against the current [MCPB manifest spec](https://github.com/anthropics/mcpb) — the format is young and moves.
 
 ## Post-release
 
-- [ ] Verify `npx sophotron-mcp` starts and `tools/list` returns 17 tools (or run `npm run smoke` against the published build).
+- [ ] Verify `npx sophotron-mcp` starts and `tools/list` returns 18 tools (or run `npm run smoke` against the published build).
 - [ ] Tag the release notes from `CHANGELOG.md`.
 - [ ] Run `npm run check-key` in a clean install to confirm keyless operation works for users.

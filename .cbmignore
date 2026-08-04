@@ -5,7 +5,7 @@
 #
 # IMPORTANT: changing this file requires `delete_project` + reindex, NOT a plain
 # reindex — incremental indexing and the auto-watcher won't drop already-indexed
-# nodes. (See ~/.claude/code-discovery.md.)
+# nodes.
 
 # Dependencies & build output (dist/ duplicates src/)
 node_modules/
@@ -16,8 +16,7 @@ dist/
 # records, the S2<->PhilArchive map). Parsing these inflates the graph massively.
 data/
 
-# Private planning ledger (its own nested git repo; all prose/markdown) and
-# stray reference material dropped into the project dir.
+# Local non-code directories (prose, reference material).
 .planning/
 texts/
 

@@ -2,7 +2,8 @@
 
 All notable changes to this project are documented here. Format follows
 [Keep a Changelog](https://keepachangelog.com/); this project aims for
-[semantic versioning](https://semver.org/).
+[semantic versioning](https://semver.org/). Trailing ids like `(D-013)` cite
+the maintainer's internal decision ledger — provenance annotations, not links.
 
 ## [Unreleased]
 
@@ -56,5 +57,5 @@ Hybrid Semantic Scholar + PhilArchive server with fuzzy cross-referencing and a 
 ## [0.1.0] — 2026-01 (recovered)
 Initial implementation. (Pre-pivot raw-PhilPapers code was removed when philpapers.org proved Cloudflare-blocked.)
 
-[Unreleased]: https://example.com/compare/v0.3.0...HEAD
-[0.3.0]: https://example.com/releases/v0.3.0
+[Unreleased]: https://github.com/loganrooks/sophotron/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/loganrooks/sophotron/releases/tag/v0.3.0
