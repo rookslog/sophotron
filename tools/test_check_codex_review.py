@@ -114,7 +114,7 @@ def resolve_to_head(ref: str) -> str | None:
 def base_env(**overrides: str) -> dict[str, str]:
     env = {
         "GITHUB_TOKEN": "token",
-        "GITHUB_REPOSITORY": "loganrooks/sophotron",
+        "GITHUB_REPOSITORY": "rookslog/sophotron",
         "PR_NUMBER": "18",
         "HEAD_SHA": "abc123456789",
     }
@@ -208,7 +208,7 @@ class PureFunctionTests(unittest.TestCase):
 
     def test_clean_review_comment_requires_connector_author(self) -> None:
         comments = [
-            ReviewComment("loganrooks", clean_review_body("abc123456789"), author_is_bot=True)
+            ReviewComment("rookslog", clean_review_body("abc123456789"), author_is_bot=True)
         ]
         self.assertFalse(
             has_required_review_comment(comments, "chatgpt-codex-connector", "abc123456789")
@@ -307,7 +307,7 @@ class ClassifyFailureTests(unittest.TestCase):
 
     def test_none_when_no_codex_activity(self) -> None:
         # A human reaction must not count as codex engagement.
-        reactions = [Reaction("loganrooks", "THUMBS_UP")]
+        reactions = [Reaction("rookslog", "THUMBS_UP")]
         state, _ = classify_failure([], [], reactions, "chatgpt-codex-connector", self.HEAD)
         self.assertEqual(state, "NONE")
 

@@ -10,10 +10,10 @@
   "author": "Logan Rooks",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/loganrooks/sophotron.git"
+    "url": "git+https://github.com/rookslog/sophotron.git"
   },
-  "homepage": "https://github.com/loganrooks/sophotron#readme",
-  "bugs": "https://github.com/loganrooks/sophotron/issues",
+  "homepage": "https://github.com/rookslog/sophotron#readme",
+  "bugs": "https://github.com/rookslog/sophotron/issues",
   "files": [
     "dist",
     "data",

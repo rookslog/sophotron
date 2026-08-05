@@ -57,5 +57,5 @@ Hybrid Semantic Scholar + PhilArchive server with fuzzy cross-referencing and a 
 ## [0.1.0] — 2026-01 (recovered)
 Initial implementation. (Pre-pivot raw-PhilPapers code was removed when philpapers.org proved Cloudflare-blocked.)
 
-[Unreleased]: https://github.com/loganrooks/sophotron/compare/v0.3.0...HEAD
-[0.3.0]: https://github.com/loganrooks/sophotron/releases/tag/v0.3.0
+[Unreleased]: https://github.com/rookslog/sophotron/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/rookslog/sophotron/releases/tag/v0.3.0

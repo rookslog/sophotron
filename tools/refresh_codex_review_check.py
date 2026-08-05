@@ -1,6 +1,6 @@
 """Refresh stale PR-head Codex review CI after connector review comments.
 
-Ported verbatim from lectern (loganrooks/lectern tools/refresh_codex_review_check.py).
+Ported verbatim from lectern (rookslog/lectern tools/refresh_codex_review_check.py).
 Runs on a codex `issue_comment`: re-checks the gate, and if it now passes, re-runs the
 stale failed `codex review` job so the red check flips green without a human push.
 """

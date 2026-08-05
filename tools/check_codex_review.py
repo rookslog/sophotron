@@ -1,6 +1,6 @@
 """Require Codex connector review evidence on the current PR head.
 
-Ported from lectern (loganrooks/lectern tools/check_codex_review.py). The gate passes
+Ported from lectern (rookslog/lectern tools/check_codex_review.py). The gate passes
 only on a COMMIT-BOUND artifact at the current head SHA, authored by the Codex *bot*
 account (verified via GraphQL `__typename == "Bot"`, not a login string alone) — either
 the most recent head-bound review object is APPROVED/COMMENTED, or a "didn't find any

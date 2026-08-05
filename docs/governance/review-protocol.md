@@ -2,7 +2,7 @@
 
 This repo gates PRs on a **Codex connector review of the current head**, and triages every
 actionable review comment before merge. Two parts: the **gate** (tooling) and the **triage
-discipline** (the `pr-review-journal` skill). Adapted from `loganrooks/lectern`; this version is
+discipline** (the `pr-review-journal` skill). Adapted from `rookslog/lectern`; this version is
 deliberately thinner — it leans on the installed skill instead of re-stating a triage vocabulary.
 
 > **Scope for external contributors:** everything below is maintainer-side automation and

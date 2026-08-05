@@ -126,7 +126,7 @@ class MainRerunTests(unittest.TestCase):
 
     BASE_ENV = {
         "GITHUB_TOKEN": "token",
-        "GITHUB_REPOSITORY": "loganrooks/sophotron",
+        "GITHUB_REPOSITORY": "rookslog/sophotron",
         "PR_NUMBER": "4",
     }
 
@@ -166,12 +166,12 @@ class MainRerunTests(unittest.TestCase):
             calls,
             [
                 ("check", "", None),
-                ("token", "loganrooks/sophotron", 4),
-                ("token", "loganrooks/sophotron:ci.yml:abc123", None),
-                ("token", "loganrooks/sophotron:jobs", 10),
-                ("token", "loganrooks/sophotron", 101),
-                ("token", "loganrooks/sophotron:jobs", 11),
-                ("token", "loganrooks/sophotron", 111),
+                ("token", "rookslog/sophotron", 4),
+                ("token", "rookslog/sophotron:ci.yml:abc123", None),
+                ("token", "rookslog/sophotron:jobs", 10),
+                ("token", "rookslog/sophotron", 101),
+                ("token", "rookslog/sophotron:jobs", 11),
+                ("token", "rookslog/sophotron", 111),
             ],
         )
 
