@@ -13,6 +13,14 @@ updates:
       # the supported runtime breaks typecheck against APIs the floor lacks (see PR #16).
       - dependency-name: "@types/node"
         update-types: ["version-update:semver-major"]
+      # TypeScript 7 is the native compiler port; moving to it is a deliberate migration
+      # with its own fallout to fix, not a routine bump. Tracked by issue #2.
+      - dependency-name: "typescript"
+        update-types: ["version-update:semver-major"]
+      # A vitest major changes the test-runner API, so it needs its own migration pass
+      # over the suite. Tracked by issue #2.
+      - dependency-name: "vitest"
+        update-types: ["version-update:semver-major"]
     labels:
       - dependencies
 
