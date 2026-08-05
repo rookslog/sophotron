@@ -24,7 +24,10 @@ jobs:
 
       - uses: actions/setup-node@v7
         with:
-          node-version: 22 # matches engines.node (>=22); CI covers 22 and 24
+          # Matches engines.node (>=22); CI covers 22 and 24. Resolves to the latest 22.x,
+          # which also clears the Node 22.14.0 floor trusted publishing requires — do not
+          # pin this to an exact early-22 patch.
+          node-version: 22
           registry-url: 'https://registry.npmjs.org'
           cache: npm
 
@@ -43,5 +46,9 @@ jobs:
           CI: 'true'
           SKIP_INTEGRATION: 'true'
 
+      # `--provenance` is kept deliberately. npm documents provenance as automatic under
+      # trusted publishing, but it has been reported not to happen without the flag, and the
+      # flag is a no-op if the automatic path does work. Do not drop it as redundant without
+      # first confirming against a real published version that attestations were generated.
       - name: Publish to npm
         run: npm publish --provenance --access public
