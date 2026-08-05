@@ -1,6 +1,13 @@
 name: Release
 
-# Publishes to npm when a v* tag is pushed. Requires an NPM_TOKEN repo secret.
+# Publishes to npm when a v* tag is pushed.
+#
+# Authentication is npm trusted publishing (OIDC): the job exchanges the GitHub
+# Actions identity token for a short-lived npm credential, so there is no NPM_TOKEN
+# secret to store or rotate. It requires `id-token: write` below, npm CLI >= 11.5.1
+# (hence the explicit npm upgrade — Node 22 ships npm 10), and a trusted publisher
+# registered for this package on npmjs.com pointing at this repository and workflow
+# file. Provenance is attested from the same token.
 on:
   push:
     tags:
@@ -11,15 +18,21 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
-      id-token: write # npm provenance
+      id-token: write # OIDC token for trusted publishing + provenance
     steps:
       - uses: actions/checkout@v7
 
       - uses: actions/setup-node@v7
         with:
-          node-version: 20
+          # Matches engines.node (>=22); CI covers 22 and 24. Resolves to the latest 22.x,
+          # which also clears the Node 22.14.0 floor trusted publishing requires — do not
+          # pin this to an exact early-22 patch.
+          node-version: 22
           registry-url: 'https://registry.npmjs.org'
           cache: npm
+
+      - name: Upgrade npm to a version that supports trusted publishing
+        run: npm install -g npm@latest
 
       - run: npm ci
 
@@ -33,7 +46,9 @@ jobs:
           CI: 'true'
           SKIP_INTEGRATION: 'true'
 
+      # `--provenance` is kept deliberately. npm documents provenance as automatic under
+      # trusted publishing, but it has been reported not to happen without the flag, and the
+      # flag is a no-op if the automatic path does work. Do not drop it as redundant without
+      # first confirming against a real published version that attestations were generated.
       - name: Publish to npm
         run: npm publish --provenance --access public
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
