@@ -7,7 +7,7 @@
  * - Known philosophy papers
  *
  * Run: npm test -- src/integration.test.ts
- * Skip in CI: These tests require network access
+ * CI and SKIP_INTEGRATION only skip the live queries.
  */
 
 import { describe, it, expect, beforeAll } from 'vitest';
@@ -19,8 +19,19 @@ import {
   getCacheStatistics,
 } from './services/crossref.js';
 
-// Skip these tests in CI or when SKIP_INTEGRATION is set
-const SKIP = process.env.CI === 'true' || process.env.SKIP_INTEGRATION === 'true';
+const skipLive = process.env.CI === 'true' || process.env.SKIP_INTEGRATION === 'true';
+// A live request can make four 20s attempts plus backoff. Keep the ordinary
+// timeout for local checks and budget for both calls in the two-query test.
+const liveTimeout = 120_000;
+
+function checkSource(error: string | undefined, skip: () => void) {
+  if (!error) return;
+  if (!/rate limit exceeded|\b(429|5\d\d)\b|fetch failed|timed? ?out|aborted/i.test(error)) {
+    throw new Error(error);
+  }
+  console.warn(`Semantic Scholar unavailable: ${error}`);
+  skip();
+}
 
 // Helper to add delay between API calls
 const delay = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -38,7 +49,7 @@ async function withRetry<T>(fn: () => Promise<T>, retries = 2, delayMs = 1000): 
   throw new Error('Retry failed');
 }
 
-describe.skipIf(SKIP)('Integration Tests', () => {
+describe('Integration Tests', () => {
   beforeAll(() => {
     initializeCaches();
   });
@@ -83,16 +94,13 @@ describe.skipIf(SKIP)('Integration Tests', () => {
     });
   });
 
-  describe('Semantic Scholar API', () => {
-    it('should search and find known philosophy papers', async () => {
+  describe.skipIf(skipLive)('Semantic Scholar API', { timeout: 2 * liveTimeout }, () => {
+    it('should search and find known philosophy papers', async ({ skip }) => {
       // Single consolidated test to minimize API calls
       const searches = [
         { query: 'Two Dogmas of Empiricism Quine', expect: 'dogmas' },
         { query: 'Naming and Necessity Kripke', expect: 'naming' },
       ];
-
-      let successCount = 0;
-      let rateLimited = false;
 
       for (const search of searches) {
         await delay(1000); // Rate limit protection
@@ -104,58 +112,36 @@ describe.skipIf(SKIP)('Integration Tests', () => {
           }),
         );
 
-        if (result.error?.includes('429') || result.error?.includes('rate')) {
-          rateLimited = true;
-          console.log(`⚠ Rate limited on "${search.query}"`);
-          continue;
-        }
+        checkSource(result.error, skip);
 
-        if (result.papers.length > 0) {
-          successCount++;
-          const found = result.papers.find((p) => p.title.toLowerCase().includes(search.expect));
+        expect(result.papers.length).toBeGreaterThan(0);
+        const found = result.papers.find((p) => p.title.toLowerCase().includes(search.expect));
 
-          if (found) {
-            console.log(`✓ Found: "${found.title}" (${found.year})`);
-            console.log(`  Citations: ${found.citationCount || 'unknown'}`);
-          } else {
-            console.log(`? Results for "${search.query}" didn't match expected`);
-          }
+        if (found) {
+          console.log(`✓ Found: "${found.title}" (${found.year})`);
+          console.log(`  Citations: ${found.citationCount || 'unknown'}`);
         } else {
-          console.log(`✗ No results for "${search.query}" (rate limited?)`);
-          rateLimited = true;
+          console.log(`? Results for "${search.query}" didn't match expected`);
         }
       }
-
-      // Skip assertion if rate limited - test passes but notes limitation
-      if (rateLimited && successCount === 0) {
-        console.log('⚠ S2 API rate limited - test inconclusive');
-        return; // Don't fail, just skip
-      }
-
-      expect(successCount).toBeGreaterThan(0);
     });
 
-    it('should get paper by ID', async () => {
+    it('should get paper by ID', async ({ skip }) => {
       await delay(1000);
 
       // Use a known S2 paper ID (Nagel's bat paper)
-      const { paper } = await withRetry(() =>
+      const { paper, error } = await withRetry(() =>
         getSemanticScholarPaper('4eb08cde61a49ac0b2e63c0ee30c4c93c0c58ca8'),
       );
 
-      if (paper) {
-        console.log(`Fetched by ID: "${paper.title}"`);
-        expect(paper.id).toBeDefined();
-        expect(paper.title).toBeDefined();
-      } else {
-        console.log('Paper fetch returned null (may be rate limited)');
-        // Don't fail - rate limiting is expected
-      }
+      checkSource(error, skip);
+      expect(paper?.id).toBeTruthy();
+      expect(paper?.title).toBeTruthy();
     });
   });
 
-  describe('Cross-Reference Pipeline', () => {
-    it('should enrich S2 papers with PhilArchive when possible', async () => {
+  describe.skipIf(skipLive)('Cross-Reference Pipeline', { timeout: liveTimeout }, () => {
+    it('should enrich S2 papers with PhilArchive when possible', async ({ skip }) => {
       await delay(1000);
 
       // Search for something likely in both sources
@@ -166,10 +152,8 @@ describe.skipIf(SKIP)('Integration Tests', () => {
         }),
       );
 
-      if (result.papers.length === 0) {
-        console.log('No S2 results (rate limited) - skipping enrichment test');
-        return;
-      }
+      checkSource(result.error, skip);
+      expect(result.papers.length).toBeGreaterThan(0);
 
       let s2PdfCount = 0;
       let philarchiveMatchCount = 0;
@@ -189,7 +173,7 @@ describe.skipIf(SKIP)('Integration Tests', () => {
       // Matches are nice-to-have but depend on cache overlap
     });
 
-    it('should provide unified paper access', async () => {
+    it('should provide unified paper access', async ({ skip }) => {
       await delay(1000);
 
       const result = await withRetry(() =>
@@ -199,10 +183,8 @@ describe.skipIf(SKIP)('Integration Tests', () => {
         }),
       );
 
-      if (result.papers.length === 0) {
-        console.log('No S2 results - skipping unified access test');
-        return;
-      }
+      checkSource(result.error, skip);
+      expect(result.papers.length).toBeGreaterThan(0);
 
       for (const paper of result.papers) {
         const enriched = enrichWithPhilArchive(paper);
@@ -219,8 +201,8 @@ describe.skipIf(SKIP)('Integration Tests', () => {
     });
   });
 
-  describe('End-to-End Workflow', () => {
-    it('should support typical research workflow', async () => {
+  describe.skipIf(skipLive)('End-to-End Workflow', { timeout: liveTimeout }, () => {
+    it('should support typical research workflow', async ({ skip }) => {
       console.log('\n=== Research Workflow Test ===\n');
 
       // Step 1: Search PhilArchive cache (no API call)
@@ -239,25 +221,22 @@ describe.skipIf(SKIP)('Integration Tests', () => {
         }),
       );
 
-      if (s2Result.papers.length > 0) {
-        console.log(`   Found ${s2Result.papers.length} papers via S2`);
+      checkSource(s2Result.error, skip);
+      expect(s2Result.papers.length).toBeGreaterThan(0);
+      console.log(`   Found ${s2Result.papers.length} papers via S2`);
 
-        // Step 3: Enrich with PhilArchive
-        console.log('3. Enriching with PhilArchive...');
-        const enriched = s2Result.papers.map(enrichWithPhilArchive);
-        const withPdf = enriched.filter((p) => p.pdfUrl);
-        console.log(`   ${withPdf.length}/${enriched.length} have PDF URLs`);
+      // Step 3: Enrich with PhilArchive
+      console.log('3. Enriching with PhilArchive...');
+      const enriched = s2Result.papers.map(enrichWithPhilArchive);
+      const withPdf = enriched.filter((p) => p.pdfUrl);
+      console.log(`   ${withPdf.length}/${enriched.length} have PDF URLs`);
 
-        // Step 4: Display results
-        console.log('4. Results:');
-        for (const paper of enriched.slice(0, 2)) {
-          console.log(`   - ${paper.title.slice(0, 50)}...`);
-          console.log(`     Year: ${paper.year}, PDF: ${paper.pdfSource}`);
-        }
-      } else {
-        console.log('   S2 rate limited - partial workflow completed');
+      // Step 4: Display results
+      console.log('4. Results:');
+      for (const paper of enriched.slice(0, 2)) {
+        console.log(`   - ${paper.title.slice(0, 50)}...`);
+        console.log(`     Year: ${paper.year}, PDF: ${paper.pdfSource}`);
       }
-
       console.log('\n=== Workflow Complete ===\n');
     });
   });
