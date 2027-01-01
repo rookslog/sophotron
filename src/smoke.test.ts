@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { searchSemanticScholar } from './adapters/semantic-scholar.js';
 
 // Exercise the stdio check logic without starting a server or using the network.
 const script = '../scripts/smoke-test.mjs';
@@ -35,6 +36,7 @@ function client(overrides: Record<string, ReturnType<typeof result>> = {}) {
 describe('MCP smoke outcomes', () => {
   afterEach(() => {
     vi.restoreAllMocks();
+    vi.unstubAllGlobals();
   });
 
   it('only calls local tools offline and still fails a broken cache', async () => {
@@ -60,12 +62,29 @@ describe('MCP smoke outcomes', () => {
     },
   );
 
+  it.each(['{"data":', '<html>Service unavailable</html>'])(
+    'reports undecodable upstream data (%#) as inconclusive',
+    async (body) => {
+      vi.spyOn(console, 'log').mockImplementation(() => {});
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async () => new Response(body)),
+      );
+      const { error } = await searchSemanticScholar({ query: 'ethics' });
+      expect(error).toBeTruthy();
+      const upstream = client({ category_papers: result({ ...region, unavailable: error }, true) });
+      expect(await runChecks(upstream)).toEqual({ failures: 0, inconclusive: 1 });
+    },
+  );
+
   it.each([
     result(region),
     result({ ...region, unavailable: 'HTTP 429' }),
     result({ ...region, unavailable: 'HTTP 400' }, true),
     result({ unavailable: 'HTTP 503' }, true),
     result('handler failed', true),
+    result('Unexpected end of JSON input', true),
   ])('fails empty, malformed or permanent category responses (%#)', async (response) => {
     vi.spyOn(console, 'log').mockImplementation(() => {});
     expect(await runChecks(client({ category_papers: response }))).toEqual({

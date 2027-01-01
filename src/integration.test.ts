@@ -19,6 +19,8 @@ import {
   getCacheStatistics,
 } from './services/crossref.js';
 
+const smoke = '../scripts/smoke-test.mjs';
+const { transient } = await import(smoke);
 const skipLive = process.env.CI === 'true' || process.env.SKIP_INTEGRATION === 'true';
 // A live request can make four 20s attempts plus backoff. Keep the ordinary
 // timeout for local checks and budget for both calls in the two-query test.
@@ -26,7 +28,7 @@ const liveTimeout = 120_000;
 
 function checkSource(error: string | undefined, skip: () => void) {
   if (!error) return;
-  if (!/rate limit exceeded|\b(429|5\d\d)\b|fetch failed|timed? ?out|aborted/i.test(error)) {
+  if (!transient(error)) {
     throw new Error(error);
   }
   console.warn(`Semantic Scholar unavailable: ${error}`);

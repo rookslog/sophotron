@@ -79,6 +79,17 @@ async function main() {
   process.exitCode = failures ? 1 : 0;
 }
 
+// Only classify adapter error fields. A malformed MCP reply still fails the check.
+export function transient(reason) {
+  if (typeof reason !== 'string') return false;
+  return (
+    /rate limit exceeded|\b(429|5\d\d)\b|fetch failed|timed? ?out|aborted/i.test(reason) ||
+    /unexpected end of JSON input|unexpected token .+is not valid JSON|in JSON at position \d+/i.test(
+      reason,
+    )
+  );
+}
+
 export async function runChecks(client, skipLive = false) {
   let failures = 0;
   let inconclusive = 0;
@@ -90,9 +101,6 @@ export async function runChecks(client, skipLive = false) {
     inconclusive++;
     console.log(`INCONCLUSIVE ${tool}: ${reason}`);
   };
-  const transient = (reason) =>
-    typeof reason === 'string' &&
-    /rate limit exceeded|\b(429|5\d\d)\b|fetch failed|timed? ?out|aborted/i.test(reason);
 
   // tools/list
   const { tools } = await client.listTools();
