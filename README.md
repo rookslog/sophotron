@@ -168,6 +168,12 @@ npm test            # vitest (set SKIP_INTEGRATION=true to skip live tests)
 npm run smoke       # MCP stdio smoke test
 ```
 
+CI and `SMOKE_SKIP_LIVE=true npm run smoke` exercise the local MCP tools offline.
+The default local run also queries live sources. Contract failures exit nonzero.
+An upstream outage prints `INCONCLUSIVE` for the affected check. A zero exit
+code in that case confirms the local checks only. The integration suite marks
+queries blocked by a transient outage as skipped.
+
 Start with [`CONTRIBUTING.md`](CONTRIBUTING.md); the operational guide (architecture, conventions, correctness contracts) is [`CLAUDE.md`](CLAUDE.md). Tests are the verification spine — every adapter has unit tests with mocked `fetch`, plus a network-gated integration suite.
 
 ## License
